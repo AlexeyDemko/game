@@ -45,6 +45,10 @@ class SeededRandom:
         self.rng.shuffle(seq)
 
 
+# Alias for backward compatibility
+RandomGen = SeededRandom
+
+
 class NameGenerator:
     """
     Procedural name generator based on GDD 4.4.

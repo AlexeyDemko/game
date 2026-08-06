@@ -1,5 +1,5 @@
 ```
-# Python specific
+# Python
 __pycache__/
 *.pyc
 *.pyo
@@ -10,33 +10,55 @@ venv/
 .venv/
 .ENV
 .env
-.env.*
 .env.local
-.env.dev
-.env.prod
-.env.test
-.env.staging
-.env.backup
-.env.example
-.venv.bak
-venv.bak
-.envrc
-.python-version
-pip-log.txt
-pip-delete-this-directory.txt
-.tox/
+*.env.*
+.venv/
+.ENV/
+.env.d/
+.ipython/
+.jupyter/
+
+# Build artifacts
+build/
+dist/
+*.egg
+*.egg-info/
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+*.o
+*.obj
+*.a
+*.lib
+
+# Testing
 .coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.log
-.git/modules/
-*.sublime-project
-*.sublime-workspace
+htmlcov/
+.nox/
+.tox/
 .pytest_cache/
 .hypothesis/
+
+# Linting and type checking
+.mypy_cache/
+.pyre/
+.pytype/
+.coverage*/
+.coverage.*
+
+# Logs
+*.log
+*.log.*
+
+# OS generated files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+Icon?
 ```
