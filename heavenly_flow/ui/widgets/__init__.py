@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
-from ui.styles import COLORS, FONTS, SPACING
+from ui.styles import COLORS, FONTS, SPACING, RADIUS
 
 
 class StyledLabel(QLabel):

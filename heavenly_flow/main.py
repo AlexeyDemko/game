@@ -64,7 +64,7 @@ def main():
     def on_speed_changed(speed_str: str):
         """Handle time speed change."""
         speed_map = {
-            'pause': TimeSpeed.PAUSE,
+            'paused': TimeSpeed.PAUSED,
             'x1': TimeSpeed.X1,
             'x2': TimeSpeed.X2,
             'x4': TimeSpeed.X4,
