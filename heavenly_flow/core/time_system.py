@@ -108,7 +108,17 @@ class TimeSystem:
         # At x1: 1 tick per second (TICK_DURATION_SECONDS)
         from core.config import TICK_DURATION_SECONDS
         
-        ticks_to_process = int(elapsed * self.speed.value / TICK_DURATION_SECONDS)
+        # Map speed enum to numeric multiplier
+        speed_multipliers = {
+            TimeSpeed.PAUSED: 0,
+            TimeSpeed.X1: 1,
+            TimeSpeed.X2: 2,
+            TimeSpeed.X4: 4,
+            TimeSpeed.X8: 8,
+        }
+        speed_multiplier = speed_multipliers[self._speed]
+        
+        ticks_to_process = int(elapsed * speed_multiplier / TICK_DURATION_SECONDS)
         
         return max(0, ticks_to_process)
     
