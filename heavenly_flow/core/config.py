@@ -64,3 +64,22 @@ DAO_POINTS_BASE = 100  # Base points per rebirth
 
 # Logging
 LOG_MAX_ENTRIES = 500  # Maximum event log entries to keep
+
+# Sect configuration
+SECT_MEMBER_UPKEEP = 10  # Spirit stones per member per tick
+
+
+class Config:
+    """Configuration class for easy access"""
+    
+    TICK_DURATION_SECONDS = 1.0
+    OFFLINE_PROGRESS_CAP_HOURS = 8
+    DEFAULT_WORLD_REGIONS = 5
+    DEFAULT_WORLD_SECTS = 3
+    DEFAULT_WORLD_NPCS = 50
+    CULTIVATION_SUBLLEVELS = 9
+    SECT_MEMBER_UPKEEP = 10
+    MAX_ACTIVE_NPCS = 100
+    MAX_TRACKED_NPCS = 5
+    DAO_POINTS_BASE = 100
+    LOG_MAX_ENTRIES = 500

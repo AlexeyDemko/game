@@ -7,11 +7,11 @@ Handles breakthroughs, cultivation speeds, and stage progression.
 import logging
 from typing import Dict, Any, List, Optional, TYPE_CHECKING
 
-from core.config import CULTIVATION_STAGES, CULTIVATION_SUBLLEVELS
+from ..core.config import CULTIVATION_STAGES, CULTIVATION_SUBLLEVELS
 
 
 if TYPE_CHECKING:
-    from characters.character import Character
+    from ..characters.character import Character
 
 
 logger = logging.getLogger(__name__)
