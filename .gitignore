@@ -1,47 +1,42 @@
 ```
-# Python
+# Python specific
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
+*.pyc
+*.pyo
+*.pyd
 .Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# Database
-heavenly_flow/data/heavenly_flow.db
-
-# Environment
-.env
-.env.local
-.env.*
-.venv/
+env/
 venv/
-ENV/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# Logs
+.venv/
+.ENV
+.env
+.env.*
+.env.local
+.env.dev
+.env.prod
+.env.test
+.env.staging
+.env.backup
+.env.example
+.venv.bak
+venv.bak
+.envrc
+.python-version
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
 *.log
-
-# OS
+.git/modules/
+*.sublime-project
+*.sublime-workspace
+.pytest_cache/
+.hypothesis/
 .DS_Store
 Thumbs.db
 ```
