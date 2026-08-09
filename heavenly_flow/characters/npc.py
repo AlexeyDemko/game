@@ -6,6 +6,7 @@ Based on GDD.md sections 8 (NPC System), 8.3 (AI NPC)
 import logging
 from typing import Optional, List, Dict, Any, TYPE_CHECKING
 from enum import Enum
+import random
 
 from .character import Character, CharacterType, PersonalityTrait
 
@@ -53,6 +54,9 @@ class NPC(Character):
         self.known_threats: List[int] = []  # Character IDs
         self.known_allies: List[int] = []
         self.known_resources: List[Dict[str, Any]] = []
+        
+        # Inventory for items found/generated
+        self.inventory: List[Dict[str, Any]] = []
     
     def evaluate_priorities(self, tick: int, world_state: Dict[str, Any]) -> AIAction:
         """
@@ -258,28 +262,87 @@ class NPC(Character):
         return result
     
     def _execute_explore(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute exploration action."""
-        # Simplified for MVP - might find resources or encounters
-        import random
-        
+        """Execute exploration action - can find items or trigger events."""
+        # 30% chance to find something interesting
         if random.random() < 0.3:
+            # Generate random event using the new system
+            try:
+                from systems.random_events import generate_random_event
+                
+                event = generate_random_event(
+                    character_name=self.name,
+                    character_stage=self.cultivation.stage,
+                    character_talent=self.talent / 100.0,
+                    character_luck=self.luck / 100.0,
+                    current_tick=world_state.get('current_tick', 0),
+                    context={'region': self.region_id}
+                )
+                
+                if event:
+                    result['events'].append({
+                        'type': 'npc_exploration',
+                        'message': f"{event.title} - {event.description}",
+                        'event_data': event.to_dict()
+                    })
+                    
+                    # If it's a discovery event, maybe add item to inventory
+                    if event.event_type.value == 'discovery':
+                        item_found = {
+                            'name': f"Found Item #{random.randint(1, 100)}",
+                            'type': 'material',
+                            'rarity': 'common'
+                        }
+                        self.inventory.append(item_found)
+                        result['events'].append({
+                            'type': 'item_found',
+                            'message': f"{self.name} found: {item_found['name']}",
+                        })
+            except Exception as e:
+                # Fallback if import fails
+                result['events'].append({
+                    'type': 'npc_exploration',
+                    'message': f"{self.name} explored and found something interesting",
+                })
+        else:
             result['events'].append({
                 'type': 'npc_exploration',
-                'message': f"{self.name} explored and found something interesting",
+                'message': f"{self.name} explored the region",
             })
         
         return result
     
     def _execute_fight(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute fight action."""
-        # Simplified combat for MVP
+        """Execute fight action - generates combat event."""
         if not self.known_threats:
-            return result
-        
-        result['events'].append({
-            'type': 'npc_combat',
-            'message': f"{self.name} engaged in combat",
-        })
+            # No specific threats, random encounter
+            enemy_types = ["spirit beast", "rogue cultivator", "demonic beast", "rival"]
+            enemy = random.choice(enemy_types)
+            victory = random.random() > 0.4  # 60% win rate
+            
+            result['events'].append({
+                'type': 'npc_combat',
+                'message': f"{self.name} fought a {enemy}. Victory: {victory}",
+                'data': {'enemy': enemy, 'victory': victory}
+            })
+            
+            if victory and random.random() < 0.3:
+                # 30% chance to loot something
+                loot = {
+                    'name': f"Looted Item #{random.randint(1, 100)}",
+                    'type': 'material',
+                    'rarity': 'common'
+                }
+                self.inventory.append(loot)
+                result['events'].append({
+                    'type': 'item_looted',
+                    'message': f"{self.name} looted: {loot['name']}",
+                })
+        else:
+            # Fight specific threat
+            result['events'].append({
+                'type': 'npc_combat',
+                'message': f"{self.name} engaged in combat with known threat",
+            })
         
         return result
     

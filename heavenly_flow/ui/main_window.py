@@ -218,9 +218,65 @@ class MainWindow(QMainWindow):
         return widget
     
     def _create_characters_tab(self) -> QWidget:
-        """Create the characters view tab."""
+        """Create the characters view tab with player details and NPC list."""
         widget = QWidget()
         layout = QVBoxLayout(widget)
+        
+        # Split into player panel and NPCs list
+        from PySide6.QtWidgets import QSplitter
+        splitter = QSplitter(Qt.Vertical)
+        
+        # Player detail panel
+        player_panel = QGroupBox("👤 Player Character")
+        player_layout = QVBoxLayout(player_panel)
+        
+        self.player_info_label = QLabel("Player information will appear here...")
+        self.player_info_label.setStyleSheet(f"""
+            color: {COLORS['text_primary']};
+            font-size: 13px;
+            padding: {SPACING['sm']}px;
+        """)
+        self.player_info_label.setTextFormat(Qt.RichText)
+        self.player_info_label.setWordWrap(True)
+        player_layout.addWidget(self.player_info_label)
+        
+        # Cultivation progress bar
+        self.player_progress_bar = QProgressBar()
+        self.player_progress_bar.setStyleSheet(f"""
+            QProgressBar {{
+                background-color: {COLORS['background_dark']};
+                border: 1px solid {COLORS['border']};
+                border-radius: {RADIUS['sm']}px;
+                text-align: center;
+                color: {COLORS['text_primary']};
+            }}
+            QProgressBar::chunk {{
+                background-color: {COLORS['accent_jade']};
+                border-radius: {RADIUS['sm']}px;
+            }}
+        """)
+        self.player_progress_bar.setMaximum(100)
+        self.player_progress_bar.setValue(0)
+        player_layout.addWidget(QLabel("<b>Cultivation Progress:</b>"))
+        player_layout.addWidget(self.player_progress_bar)
+        
+        # Action buttons (Breakthrough, etc.)
+        actions_layout = QHBoxLayout()
+        
+        self.breakthrough_btn = ActionButton("✨ Breakthrough", color_type='success')
+        self.breakthrough_btn.clicked.connect(self._on_breakthrough_clicked)
+        self.breakthrough_btn.setEnabled(False)
+        actions_layout.addWidget(self.breakthrough_btn)
+        
+        self.gacha_btn = ActionButton("🎰 Heavenly Eye (Gacha)", color_type='warning')
+        self.gacha_btn.clicked.connect(self._on_gacha_clicked)
+        actions_layout.addWidget(self.gacha_btn)
+        
+        player_layout.addLayout(actions_layout)
+        
+        # NPCs list
+        npcs_group = QGroupBox("🌟 Tracked NPCs & World Characters")
+        npcs_layout = QVBoxLayout(npcs_group)
         
         self.characters_list = QListWidget()
         self.characters_list.setStyleSheet(f"""
@@ -239,9 +295,59 @@ class MainWindow(QMainWindow):
                 background-color: {COLORS['accent_gold']};
             }}
         """)
-        layout.addWidget(self.characters_list)
+        self.characters_list.itemClicked.connect(self._on_character_clicked)
+        npcs_layout.addWidget(self.characters_list)
+        
+        splitter.addWidget(player_panel)
+        splitter.addWidget(npcs_group)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 2)
+        
+        layout.addWidget(splitter)
         
         return widget
+    
+    def _on_breakthrough_clicked(self):
+        """Handle breakthrough button click."""
+        if not self.engine or not self.engine.player:
+            return
+        
+        player = self.engine.player
+        if player.cultivation.progress >= 100 and player.cultivation.sublevel >= 9:
+            # Attempt breakthrough
+            success, message = player.attempt_breakthrough(use_items=True)
+            self.event_log.append(f"{'✅' if success else '❌'} {message}")
+            
+            # Update UI
+            self._update_ui()
+        else:
+            self.event_log.append("⚠️ Not ready for breakthrough! Need 100% progress and max sublevel.")
+    
+    def _on_gacha_clicked(self):
+        """Handle gacha pull button click."""
+        if not self.engine or not self.engine.player:
+            return
+        
+        from systems.items import GachaSystem
+        gacha = GachaSystem()
+        items = gacha.pull(3)
+        
+        self.event_log.append("🎰 <b>Heavenly Eye Pull:</b>")
+        for item in items:
+            self.event_log.append(f"   Obtained: <span style='color:{item.rarity.color}'>{item}</span>")
+            self.engine.player.add_item({
+                'name': item.name,
+                'type': item.item_type.value.lower().replace(' ', '_'),
+                'rarity': item.rarity.value,
+                'effect_value': item.effect_value,
+            })
+        
+        self._update_ui()
+    
+    def _on_character_clicked(self, item):
+        """Handle character item click - show details or track NPC."""
+        # For MVP, just log that character was clicked
+        self.event_log.append(f"📖 Selected: {item.text()[:50]}...")
     
     def _create_events_tab(self) -> QWidget:
         """Create the events log tab."""
@@ -289,33 +395,47 @@ class MainWindow(QMainWindow):
                     item = QListWidgetItem(f"⚔️ {sect['name']} - {sect['philosophy']} ({sect['character']})")
                     self.sects_list.addItem(item)
         
-        # Update characters tab - show player and tracked NPCs
+        # Update characters tab - show player details and NPCs
         if self.engine.player:
-            # Clear and rebuild the list to show updated info
-            self.characters_list.clear()
-            
-            # Add player first
             player = self.engine.player
-            player_info = (
-                f"👤 <b>{player.name}</b> - {player.cultivation.get_stage_name()} Lvl {player.cultivation.sublevel}<br>"
-                f"   Talent: {player.talent} | HP: {player.hp:.0f}/{player.max_hp:.0f}<br>"
-                f"   Region: {player.region_id} | Sect: {'None' if not player.sect_id else player.sect_id}<br>"
-                f"   Techniques: {len(player.techniques)} | Items: {len(player.inventory)}<br>"
-                f"   Progress: {player.cultivation.progress:.1f}%"
-            )
-            item = QListWidgetItem(player_info)
-            self.characters_list.addItem(item)
             
-            # Add tracked NPCs from world
-            if self.engine.world and hasattr(self.engine.world, 'npcs'):
-                for npc in self.engine.world.npcs[:5]:  # Show first 5 NPCs
-                    if npc.is_alive:
-                        npc_info = (
-                            f"👤 {npc.name} - {npc.cultivation.get_stage_name()} Lvl {npc.cultivation.sublevel}<br>"
-                            f"   Talent: {npc.talent} | Region: {npc.region_id}"
-                        )
-                        item = QListWidgetItem(npc_info)
-                        self.characters_list.addItem(item)
+            # Update player info panel
+            player_text = f"""
+            <table style='width:100%; font-size:12px;'>
+                <tr><td><b>Name:</b></td><td>{player.name}</td></tr>
+                <tr><td><b>Cultivation:</b></td><td>{player.cultivation.get_stage_name()} Lvl {player.cultivation.sublevel}</td></tr>
+                <tr><td><b>Talent:</b></td><td>{player.talent}</td></tr>
+                <tr><td><b>HP:</b></td><td>{player.hp:.0f}/{player.max_hp:.0f}</td></tr>
+                <tr><td><b>Region:</b></td><td>{player.region_id}</td></tr>
+                <tr><td><b>Sect:</b></td><td>{'None' if not player.sect_id else player.sect_id}</td></tr>
+                <tr><td><b>Techniques:</b></td><td>{len(player.techniques)}</td></tr>
+                <tr><td><b>Items:</b></td><td>{len(player.inventory)}</td></tr>
+            </table>
+            """
+            self.player_info_label.setText(player_text)
+            
+            # Update progress bar
+            self.player_progress_bar.setValue(int(player.cultivation.progress))
+            
+            # Enable/disable breakthrough button
+            can_breakthrough = player.cultivation.progress >= 100 and player.cultivation.sublevel >= 9
+            if hasattr(self, 'breakthrough_btn'):
+                self.breakthrough_btn.setEnabled(can_breakthrough)
+            
+            # Update NPCs list
+            if hasattr(self, 'characters_list'):
+                self.characters_list.clear()
+                
+                # Add tracked NPCs from world
+                if self.engine.world and hasattr(self.engine.world, 'npcs'):
+                    for npc in self.engine.world.npcs[:10]:  # Show first 10 NPCs
+                        if npc.is_alive:
+                            npc_text = (
+                                f"👤 {npc.name} - {npc.cultivation.get_stage_name()} Lvl {npc.cultivation.sublevel}<br>"
+                                f"   Talent: {npc.talent} | Region: {npc.region_id} | Action: {npc.current_action.value if npc.current_action else 'idle'}"
+                            )
+                            item = QListWidgetItem(npc_text)
+                            self.characters_list.addItem(item)
         
         # Get and display recent events
         events = self.engine.get_events(20)  # Get more events
