@@ -158,9 +158,33 @@ class MainWindow(QMainWindow):
         content = QWidget()
         self.world_layout = QVBoxLayout(content)
         
+        # World info label with HTML support enabled
         self.world_info = QLabel("World information will appear here...")
-        self.world_info.setStyleSheet(f"color: {COLORS['text_secondary']};")
+        self.world_info.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 14px;")
+        self.world_info.setTextFormat(Qt.RichText)  # Enable HTML formatting
+        self.world_info.setWordWrap(True)
         self.world_layout.addWidget(self.world_info)
+        
+        # Add regions list
+        self.regions_list = QListWidget()
+        self.regions_list.setStyleSheet(f"""
+            QListWidget {{
+                background-color: {COLORS['background_medium']};
+                color: {COLORS['text_primary']};
+                border: 1px solid {COLORS['border']};
+                border-radius: {SPACING['sm']}px;
+                padding: {SPACING['sm']}px;
+            }}
+            QListWidget::item {{
+                padding: {SPACING['sm']}px;
+                border-bottom: 1px solid {COLORS['border']};
+            }}
+            QListWidget::item:selected {{
+                background-color: {COLORS['accent_gold']};
+            }}
+        """)
+        self.world_layout.addWidget(QLabel("<b>Regions:</b>"))
+        self.world_layout.addWidget(self.regions_list)
         
         scroll.setWidget(content)
         layout.addWidget(scroll)
@@ -248,22 +272,32 @@ class MainWindow(QMainWindow):
         # Update world info
         if self.engine.world:
             world_text = f"<b>{self.engine.world.name}</b> ({self.engine.world.era})<br>"
-            world_text += f"Regions: {len(self.engine.world.regions)} | Sects: {len(self.engine.world.sects)}"
+            world_text += f"Regions: {len(self.engine.world.regions)} | Sects: {len(self.engine.world.sects)}<br>"
+            world_text += f"Qi Density: {self.engine.world.qi_density} | Aggressiveness: {self.engine.world.aggressiveness}"
             self.world_info.setText(world_text)
+            
+            # Update regions list (only once)
+            if hasattr(self, 'regions_list') and self.regions_list.count() == 0:
+                for region in self.engine.world.regions:
+                    item = QListWidgetItem(f"📍 {region.name} - {region.type} (Qi: {region.qi_density}, Danger: {region.danger_level})")
+                    self.regions_list.addItem(item)
         
-        # Update sects list
+        # Update sects list (only once)
         if self.engine.world and self.engine.world.sects:
-            self.sects_list.clear()
-            for sect in self.engine.world.sects[:10]:  # Show first 10
-                item = QListWidgetItem(f"⚔️ {sect['name']} - {sect['philosophy']}")
-                self.sects_list.addItem(item)
+            if self.sects_list.count() == 0:  # Only populate if empty
+                for sect in self.engine.world.sects[:10]:  # Show first 10
+                    item = QListWidgetItem(f"⚔️ {sect['name']} - {sect['philosophy']} ({sect['character']})")
+                    self.sects_list.addItem(item)
         
         # Get and display recent events
         events = self.engine.get_events(5)
-        for event in events:
-            if hasattr(self, '_last_event_count') and event.get('id', 0) > self._last_event_count:
-                self.event_log.append(f"[Tick {event.get('tick', '?')}] {event['message']}")
-                self._last_event_count = event.get('id', 0)
-        
-        if not hasattr(self, '_last_event_count'):
-            self._last_event_count = 0
+        if events:
+            for event in events:
+                # Use tick as unique identifier since events don't have 'id' field
+                event_id = event.get('tick', 0)
+                if not hasattr(self, '_displayed_events'):
+                    self._displayed_events = set()
+                
+                if event_id not in self._displayed_events:
+                    self.event_log.append(f"[Tick {event.get('tick', '?')}] {event['message']}")
+                    self._displayed_events.add(event_id)

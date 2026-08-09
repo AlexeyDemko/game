@@ -74,10 +74,13 @@ class WorldGenerator:
         
         logger.info(f"WorldGenerator initialized with seed: {self.seed}")
     
-    def generate_world(self) -> 'World':
+    def generate_world(self, engine=None) -> 'World':
         """
         Generate a complete world.
         
+        Args:
+            engine: Optional GameEngine reference for event logging
+            
         Returns:
             World object with all generated data
         """
@@ -108,6 +111,36 @@ class WorldGenerator:
         
         # Save to database
         self._save_world(world)
+        
+        # Log world generation event
+        if engine:
+            engine.add_event(
+                event_type="world",
+                message=f"World '{world.name}' created in the {world_settings['era']} era",
+                data={
+                    'world_name': world.name,
+                    'era': world_settings['era'],
+                    'qi_density': world_settings['qi_density'],
+                    'num_regions': len(regions),
+                    'num_sects': len(sects)
+                }
+            )
+            
+            # Log region creation events
+            for region in regions[:3]:  # First 3 regions
+                engine.add_event(
+                    event_type="exploration",
+                    message=f"Region discovered: {region.name} ({region.type})",
+                    data={'region': region.name, 'type': region.type}
+                )
+            
+            # Log sect creation events
+            for sect in sects[:3]:  # First 3 sects
+                engine.add_event(
+                    event_type="sect",
+                    message=f"Sect established: {sect['name']} ({sect['philosophy']})",
+                    data={'sect': sect['name'], 'philosophy': sect['philosophy']}
+                )
         
         logger.info(f"World '{world.name}' generated successfully")
         return world
