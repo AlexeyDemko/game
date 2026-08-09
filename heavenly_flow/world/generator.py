@@ -5,7 +5,7 @@ Procedural generation based on GDD Section 4 and DevelopmentRules 2.4
 
 import random
 import logging
-from typing import Optional
+from typing import Optional, List
 
 from data.database import Database
 from world.regions import Region
@@ -95,8 +95,8 @@ class WorldGenerator:
         # Step 3: Factions
         sects = self._generate_factions(regions)
         
-        # Step 4: NPCs (basic, full NPC gen in Iteration 2)
-        # For Iteration 1, we just create placeholder structure
+        # Step 4: NPCs - generate some NPCs for the world
+        npcs = self._generate_npcs(regions, sects)
         
         # Create World object
         world = World(
@@ -107,6 +107,7 @@ class WorldGenerator:
             aggressiveness=world_settings['aggressiveness'],
             regions=regions,
             sects=sects,
+            npcs=npcs,
         )
         
         # Save to database
@@ -250,6 +251,45 @@ class WorldGenerator:
         suffix = self.rng.choice(self.SECT_SUFFIXES)
         return f"{prefix} {root} {suffix}"
     
+    def _generate_npcs(self, regions: list[Region], sects: list[dict]) -> list:
+        """Generate NPCs for the world (GDD 8.2)."""
+        from characters.npc import NPC
+        
+        num_npcs = min(20, len(regions) * 3)  # Generate some NPCs based on world size
+        npcs = []
+        
+        npc_names = [
+            "Zhang Wei", "Li Fang", "Wang Qiang", "Liu Jing", "Chen Yu",
+            "Zhao Min", "Sun Li", "Wu Tao", "Xu Lan", "Hua Mei",
+            "Feng Xiao", "Guo Feng", "He Ling", "Jiang Yun", "Kong Ming"
+        ]
+        
+        for i in range(num_npcs):
+            # Pick a random region
+            region = self.rng.choice(regions)
+            
+            # Determine if NPC belongs to a sect
+            sect_id = None
+            if sects and self.rng.random() < 0.5:  # 50% chance to be in a sect
+                sect = self.rng.choice(sects)
+                sect_id = sect['id']
+            
+            # Create NPC with varied talent
+            talent = max(10, min(80, int(self.rng.gauss(30, 15))))
+            
+            npc = NPC(
+                id=i + 1,
+                name=self.rng.choice(npc_names),
+                region_id=region.id,
+                sect_id=sect_id,
+                talent=talent,
+            )
+            
+            npcs.append(npc)
+        
+        logger.info(f"Generated {len(npcs)} NPCs")
+        return npcs
+    
     def _save_world(self, world: 'World') -> None:
         """Save generated world to database."""
         cursor = self.db.connection.cursor()
@@ -304,6 +344,7 @@ class World:
         aggressiveness: int,
         regions: list[Region],
         sects: list[dict],
+        npcs: Optional[list] = None,
     ):
         self.name = name
         self.seed = seed
@@ -312,6 +353,7 @@ class World:
         self.aggressiveness = aggressiveness
         self.regions = regions
         self.sects = sects
+        self.npcs = npcs or []  # List of NPC objects
         
         # Legacy generosity and other world rules (GDD 3.3)
         self.legacy_generosity = 5
@@ -319,22 +361,65 @@ class World:
         self.has_demons = False
         self.heavenly_law = 5
     
-    def simulate_personal_layer(self) -> None:
+    def simulate_personal_layer(self, tick: int, engine=None) -> dict:
         """Layer 4: Personal simulation (every tick)."""
-        # Implemented in Iteration 2 with NPCs
-        pass
+        results = {'events': []}
+        
+        if not self.npcs:
+            return results
+        
+        # Simulate each NPC (limit to avoid performance issues)
+        import logging
+        logger = logging.getLogger(__name__)
+        
+        for npc in self.npcs[:20]:  # Limit to 20 NPCs per tick for MVP
+            if not npc.is_alive:
+                continue
+            
+            # Build world state for NPC
+            region_qi = {}
+            for region in self.regions:
+                region_qi[region.id] = region.qi_density
+            
+            world_state = {
+                'region_qi_density': region_qi,
+                'regions': self.regions,
+                'sects': self.sects,
+            }
+            
+            # NPC takes action
+            npc_result = npc.tick(tick, world_state)
+            
+            # Convert NPC events to engine event format
+            for event in npc_result.get('events', []):
+                results['events'].append({
+                    'event_type': event.get('type', 'npc_action'),
+                    'message': event.get('message', ''),
+                    'data': event.get('data', {})
+                })
+        
+        return results
     
-    def simulate_faction_layer(self) -> None:
+    def simulate_faction_layer(self) -> dict:
         """Layer 3: Faction simulation (every 10 ticks)."""
+        results = {'events': []}
         # Implemented in Iteration 3
-        pass
+        logger = logging.getLogger(__name__)
+        logger.debug("Simulating faction layer")
+        return results
     
-    def simulate_regional_layer(self) -> None:
+    def simulate_regional_layer(self) -> dict:
         """Layer 2: Regional simulation (every 100 ticks)."""
+        results = {'events': []}
         # Implemented in Iteration 3
-        pass
+        logger = logging.getLogger(__name__)
+        logger.debug("Simulating regional layer")
+        return results
     
-    def simulate_cosmological_layer(self) -> None:
+    def simulate_cosmological_layer(self) -> dict:
         """Layer 1: Cosmological simulation (every 1000 ticks)."""
+        results = {'events': []}
         # Implemented post-MVP
-        pass
+        logger = logging.getLogger(__name__)
+        logger.debug("Simulating cosmological layer")
+        return results

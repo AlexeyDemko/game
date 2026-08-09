@@ -289,24 +289,36 @@ class MainWindow(QMainWindow):
                     item = QListWidgetItem(f"⚔️ {sect['name']} - {sect['philosophy']} ({sect['character']})")
                     self.sects_list.addItem(item)
         
-        # Update characters tab with player info
+        # Update characters tab - show player and tracked NPCs
         if self.engine.player:
-            if self.characters_list.count() == 0:  # Only populate if empty
-                player = self.engine.player
-                player_info = (
-                    f"👤 <b>{player.name}</b> - {player.cultivation.get_stage_name()} Lvl {player.cultivation.sublevel}<br>"
-                    f"   Talent: {player.talent} | HP: {player.hp:.0f}/{player.max_hp:.0f}<br>"
-                    f"   Region: {player.region_id} | Sect: {'None' if not player.sect_id else player.sect_id}<br>"
-                    f"   Techniques: {len(player.techniques)} | Items: {len(player.inventory)}"
-                )
-                item = QListWidgetItem(player_info)
-                self.characters_list.addItem(item)
-                
-                # Log player creation
-                logging.info(f"UI: Player '{player.name}' displayed in Characters tab")
+            # Clear and rebuild the list to show updated info
+            self.characters_list.clear()
+            
+            # Add player first
+            player = self.engine.player
+            player_info = (
+                f"👤 <b>{player.name}</b> - {player.cultivation.get_stage_name()} Lvl {player.cultivation.sublevel}<br>"
+                f"   Talent: {player.talent} | HP: {player.hp:.0f}/{player.max_hp:.0f}<br>"
+                f"   Region: {player.region_id} | Sect: {'None' if not player.sect_id else player.sect_id}<br>"
+                f"   Techniques: {len(player.techniques)} | Items: {len(player.inventory)}<br>"
+                f"   Progress: {player.cultivation.progress:.1f}%"
+            )
+            item = QListWidgetItem(player_info)
+            self.characters_list.addItem(item)
+            
+            # Add tracked NPCs from world
+            if self.engine.world and hasattr(self.engine.world, 'npcs'):
+                for npc in self.engine.world.npcs[:5]:  # Show first 5 NPCs
+                    if npc.is_alive:
+                        npc_info = (
+                            f"👤 {npc.name} - {npc.cultivation.get_stage_name()} Lvl {npc.cultivation.sublevel}<br>"
+                            f"   Talent: {npc.talent} | Region: {npc.region_id}"
+                        )
+                        item = QListWidgetItem(npc_info)
+                        self.characters_list.addItem(item)
         
         # Get and display recent events
-        events = self.engine.get_events(5)
+        events = self.engine.get_events(20)  # Get more events
         if events:
             for event in events:
                 # Use tick as unique identifier since events don't have 'id' field
