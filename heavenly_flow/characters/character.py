@@ -49,6 +49,16 @@ class CultivationState:
             return CULTIVATION_STAGES[self.stage - 1]
         return f"Unknown Stage {self.stage}"
     
+    def get_next_stage_name(self) -> str:
+        """Get human-readable next stage name."""
+        if self.sublevel < CULTIVATION_SUBLLEVELS:
+            # Next sublevel of same stage
+            return f"{self.get_stage_name()} Lvl {self.sublevel + 1}"
+        elif self.stage < len(CULTIVATION_STAGES):
+            # Next major stage
+            return CULTIVATION_STAGES[self.stage]
+        return "Maximum Realm"
+    
     def can_breakthrough(self) -> bool:
         """Check if ready for breakthrough (GDD 6.3)."""
         return self.progress >= 100.0 and self.sublevel >= CULTIVATION_SUBLLEVELS

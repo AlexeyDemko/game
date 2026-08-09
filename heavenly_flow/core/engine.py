@@ -205,24 +205,47 @@ class GameEngine:
             progress = self.player.cultivate(qi_density=qi_density)
             logger.debug(f"Tick {tick}: Player cultivated, gained {progress:.2f}% progress")
             
+            # Generate random events for player (25% chance per tick)
+            try:
+                from systems.random_events import generate_random_event
+                event = generate_random_event(
+                    character_name=self.player.name,
+                    character_stage=self.player.cultivation.stage,
+                    character_talent=self.player.talent / 100.0,
+                    character_luck=self.player.luck / 100.0,
+                    current_tick=tick,
+                    context={'region': self.player.region_id}
+                )
+                if event:
+                    self.add_event(
+                        event_type=event.event_type.value,
+                        message=event.to_log_string().replace(f"[Tick {tick}] ", ""),
+                        data=event.to_dict()
+                    )
+            except Exception as e:
+                logger.debug(f"Event generation error: {e}")
+            
             # Check if player is ready for breakthrough
             if self.player.cultivation.progress >= 100 and self.player.cultivation.sublevel >= 9:
                 self.add_event(
                     event_type="breakthrough_ready",
-                    message=f"{self.player.name} is ready for breakthrough to {self.player.cultivation.get_stage_name()}!",
+                    message=f"✨ {self.player.name} is ready for breakthrough to {self.player.cultivation.get_next_stage_name()}!",
                     data={'stage': self.player.cultivation.get_stage_name(), 'sublevel': self.player.cultivation.sublevel, 'character_id': self.player.id}
                 )
             elif self.player.cultivation.progress >= 100:
+                # Only log once when reaching 100%
+                if not hasattr(self, '_player_reached_max_progress') or self._player_reached_max_progress != tick:
+                    self._player_reached_max_progress = tick
+                    self.add_event(
+                        event_type="cultivation",
+                        message=f"{self.player.name} reached 100% progress at sublevel {self.player.cultivation.sublevel}. Reach max sublevel (9) for breakthrough.",
+                        data={'progress': progress, 'character_id': self.player.id}
+                    )
+            # Log cultivation milestone every 100 ticks to avoid spam
+            elif tick % 100 == 0:
                 self.add_event(
                     event_type="cultivation",
-                    message=f"{self.player.name} reached 100% progress at sublevel {self.player.cultivation.sublevel}. Max sublevel needed for breakthrough.",
-                    data={'progress': progress, 'character_id': self.player.id}
-                )
-            # Log cultivation event every 50 ticks to avoid spam
-            elif tick % 50 == 0:
-                self.add_event(
-                    event_type="cultivation",
-                    message=f"{self.player.name} cultivated, current progress: {self.player.cultivation.progress:.1f}%",
+                    message=f"🧘 {self.player.name} cultivated diligently. Progress: {self.player.cultivation.progress:.1f}%",
                     data={'progress': self.player.cultivation.progress, 'qi_density': qi_density, 'character_id': self.player.id}
                 )
         

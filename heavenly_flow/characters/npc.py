@@ -252,12 +252,13 @@ class NPC(Character):
         qi_density = world_state.get('region_qi_density', {}).get(self.region_id, 5)
         progress = self.cultivate(qi_density=qi_density)
         
-        result['progress_gained'] = progress
-        result['events'].append({
-            'type': 'npc_cultivation',
-            'message': f"{self.name} cultivated and gained {progress:.1f}% progress",
-            'data': {'progress': progress}
-        })
+        # Don't log every cultivation tick - only every 10 ticks or on breakthrough
+        if self.cultivation.progress >= 100 or world_state.get('current_tick', 0) % 10 == 0:
+            result['events'].append({
+                'type': 'npc_cultivation',
+                'message': f"{self.name} cultivated diligently, gaining {progress:.1f}% progress",
+                'data': {'progress': progress, 'character_id': self.id}
+            })
         
         return result
     
