@@ -7,23 +7,31 @@
 __pycache__/
 
 # Virtual environments
-.venv/
 venv/
+.venv/
+.env
+*.env*
 
-# Logs
-*.log
-
-# Temporary files
-*.tmp
-
-# Editor/IDE files
+# IDE files
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# Environment files
-.env
-.env.local
-*.env.*
+# Logs
+*.log
+
+# Coverage reports
+.coverage
+coverage/
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+target/
+
+# Dependencies cache
+.mypy_cache/
+.pytest_cache/
 ```

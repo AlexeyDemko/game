@@ -205,6 +205,14 @@ class GameEngine:
             progress = self.player.cultivate(qi_density=qi_density)
             logger.debug(f"Tick {tick}: Player cultivated, gained {progress:.2f}% progress")
             
+            # Log cultivation event every 10 ticks to avoid spam
+            if tick % 10 == 0:
+                self.add_event(
+                    event_type="cultivation",
+                    message=f"{self.player.name} cultivated diligently, gaining {progress:.1f}% progress",
+                    data={'progress': progress, 'qi_density': qi_density}
+                )
+            
             # Log breakthrough events
             if self.player.cultivation.progress >= 100 and self.player.cultivation.sublevel >= 9:
                 self.add_event(
@@ -215,19 +223,41 @@ class GameEngine:
         
         # Layer 4: Personal - NPCs cultivate, move, interact
         if self.world and tick % LAYER_INTERVALS['personal'] == 0:
-            self.world.simulate_personal_layer()
+            npc_results = self.world.simulate_personal_layer(tick=tick, engine=self)
+            # Log notable NPC events
+            if npc_results and 'events' in npc_results:
+                for event_data in npc_results.get('events', [])[:3]:  # Limit to 3 events per tick
+                    self.add_event(**event_data)
         
         # Layer 3: Faction - sect decisions
         if self.world and tick % LAYER_INTERVALS['faction'] == 0:
-            self.world.simulate_faction_layer()
+            faction_results = self.world.simulate_faction_layer()
+            if faction_results and 'events' in faction_results:
+                for event_data in faction_results.get('events', [])[:2]:
+                    self.add_event(**event_data)
         
         # Layer 2: Regional - wars, migrations
         if self.world and tick % LAYER_INTERVALS['regional'] == 0:
-            self.world.simulate_regional_layer()
+            regional_results = self.world.simulate_regional_layer()
+            if regional_results and 'events' in regional_results:
+                for event_data in regional_results.get('events', [])[:2]:
+                    self.add_event(**event_data)
         
         # Layer 1: Cosmological - era shifts
         if self.world and tick % LAYER_INTERVALS['cosmological'] == 0:
-            self.world.simulate_cosmological_layer()
+            cosmo_results = self.world.simulate_cosmological_layer()
+            if cosmo_results and 'events' in cosmo_results:
+                for event_data in cosmo_results.get('events', []):
+                    self.add_event(**event_data)
+        
+        # Debug log every 50 ticks
+        if tick % 50 == 0 and tick > 0:
+            if self.player:
+                logger.info(f"Tick {tick}: Player stage={self.player.cultivation.get_stage_name()}, "
+                           f"sublevel={self.player.cultivation.sublevel}, "
+                           f"progress={self.player.cultivation.progress:.1f}%")
+            else:
+                logger.info(f"Tick {tick}: No player")
     
     def start(self, speed: TimeSpeed = TimeSpeed.X1) -> None:
         """Start the simulation."""

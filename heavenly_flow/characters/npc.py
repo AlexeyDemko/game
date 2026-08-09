@@ -191,7 +191,7 @@ class NPC(Character):
         if len(self.known_allies) < 2:
             if PersonalityTrait.GENEROUS in self.personality_traits:
                 return True
-            if PersonalityTrait.PRACTICAL in self.personality_traits:
+            if PersonalityTrait.PRAGMATIC in self.personality_traits:
                 return True
         return False
     
