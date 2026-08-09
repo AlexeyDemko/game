@@ -43,17 +43,19 @@ class GameEngine:
         # Register tick callback
         self.time_system.register_tick_callback(self._on_tick)
     
-    def initialize(self, seed: Optional[str] = None) -> bool:
+    def initialize(self, seed: Optional[str] = None, selected_bonuses: Optional[list] = None) -> bool:
         """
         Initialize the game engine and all systems.
         
         Args:
             seed: World generation seed (optional, random if None)
+            selected_bonuses: List of bonus IDs from rebirth screen
             
         Returns:
             True if initialization successful
         """
         logger.info("Initializing Heavenly Flow engine...")
+        logger.info(f"Selected bonuses: {selected_bonuses}")
         
         try:
             # Initialize database
@@ -67,15 +69,105 @@ class GameEngine:
             generator = WorldGenerator(self.database, seed)
             self.world = generator.generate_world(engine=self)
             
+            # Create player character AFTER world is generated
+            from characters.player import Player
+            self.player = self._create_player(selected_bonuses or [])
+            
             logger.info(f"World generated: {self.world.name}")
             logger.info(f"Regions: {len(self.world.regions)}, Sects: {len(self.world.sects)}")
+            logger.info(f"Player created: {self.player.name}, Stage: {self.player.cultivation.get_stage_name()}")
             
             self._is_initialized = True
             return True
             
         except Exception as e:
-            logger.error(f"Initialization failed: {e}")
+            logger.error(f"Initialization failed: {e}", exc_info=True)
             return False
+    
+    def _create_player(self, selected_bonuses: list) -> 'Player':
+        """Create player character with selected bonuses."""
+        from characters.player import Player
+        
+        # Generate player name (could be customized later)
+        player_names = ["Wei Wuxian", "Lan Wangji", "Xie Lian", "Hua Cheng", "Shen Qingqiu"]
+        import random
+        name = random.choice(player_names)
+        
+        # Find starting region (use first region or random)
+        starting_region_id = 1
+        if self.world and self.world.regions:
+            starting_region_id = self.world.regions[0].id
+        
+        # Create base player
+        player = Player(
+            name=name,
+            region_id=starting_region_id,
+            talent=50,  # Base talent for player
+        )
+        
+        # Apply rebirth bonuses
+        self._apply_player_bonuses(player, selected_bonuses)
+        
+        # Give starter items/techniques based on bonuses
+        if 'ancient_memory' in selected_bonuses:
+            player.add_technique({
+                'name': 'Ancient Breathing Technique',
+                'multiplier': 1.2,
+                'tier': 1
+            })
+            logger.info(f"Player starts with technique: Ancient Breathing Technique")
+        
+        # Add starter item
+        player.add_item({
+            'name': 'Basic Spirit Stone',
+            'type': 'currency',
+            'value': 10
+        })
+        
+        logger.info(f"Player '{player.name}' created with bonuses: {selected_bonuses}")
+        return player
+    
+    def _apply_player_bonuses(self, player: 'Player', bonuses: list) -> None:
+        """Apply selected rebirth bonuses to player."""
+        BONUS_EFFECTS = {
+            'heavenly_root': {'cultivation_speed': 0.2, 'breakthrough_chance': -0.1},
+            'divine_body': {'hp_bonus': 0.3, 'defense_bonus': 0.15},
+            'sword_heart': {'sword_damage': 0.25, 'sword_path_discount': True},
+            'fortune_blessing': {'luck': 0.15, 'event_quality': 0.1},
+            'ancient_memory': {'start_technique': True, 'exp_bonus': 0.1},
+            'spirit_sight': {'qi_vision': True, 'treasure_find': 0.2},
+        }
+        
+        for bonus_id in bonuses:
+            if bonus_id in BONUS_EFFECTS:
+                effects = BONUS_EFFECTS[bonus_id]
+                logger.info(f"Applying bonus '{bonus_id}': {effects}")
+                
+                # Apply HP bonus
+                if 'hp_bonus' in effects:
+                    player.max_hp *= (1 + effects['hp_bonus'])
+                    player.hp = player.max_hp
+                
+                # Apply talent bonus for heavenly_root
+                if 'cultivation_speed' in effects:
+                    # Store as a multiplier attribute
+                    player.cultivation_speed_bonus = effects['cultivation_speed']
+                
+                # Mark sword path preference
+                if 'sword_path_discount' in effects:
+                    player.preferred_path = 'Sword'
+                    player.cultivation.path = 'Sword'
+                
+                # Store luck
+                if 'luck' in effects:
+                    player.luck = 50 + int(effects['luck'] * 100)
+                
+                # Mark qi vision
+                if 'qi_vision' in effects:
+                    player.has_qi_vision = True
+        
+        # Log final player stats
+        logger.info(f"Player final stats - HP: {player.max_hp}, Talent: {player.talent}, Path: {player.cultivation.path}")
     
     def _on_tick(self, tick: int) -> None:
         """Called when a tick is advanced."""
@@ -92,12 +184,34 @@ class GameEngine:
         Process simulation layers in order (DevRules 2.4, ARCHITECTURE_AND_PLAN.md).
         
         Order:
-        1. Layer 4: Personal (every tick)
+        1. Layer 4: Personal (every tick) - player cultivation
         2. Layer 3: Faction (every 10 ticks)
         3. Layer 2: Regional (every 100 ticks)
         4. Layer 1: Cosmological (every 1000 ticks)
         """
         from core.config import LAYER_INTERVALS
+        
+        # Layer 4: Personal - Player cultivates every tick
+        if self.player and self.player.is_alive and tick % LAYER_INTERVALS['personal'] == 0:
+            # Get Qi density from player's region
+            qi_density = 5  # Default
+            if self.world and self.world.regions:
+                for region in self.world.regions:
+                    if region.id == self.player.region_id:
+                        qi_density = region.qi_density
+                        break
+            
+            # Player auto-cultivates
+            progress = self.player.cultivate(qi_density=qi_density)
+            logger.debug(f"Tick {tick}: Player cultivated, gained {progress:.2f}% progress")
+            
+            # Log breakthrough events
+            if self.player.cultivation.progress >= 100 and self.player.cultivation.sublevel >= 9:
+                self.add_event(
+                    event_type="cultivation",
+                    message=f"{self.player.name} is ready for breakthrough!",
+                    data={'stage': self.player.cultivation.get_stage_name(), 'sublevel': self.player.cultivation.sublevel}
+                )
         
         # Layer 4: Personal - NPCs cultivate, move, interact
         if self.world and tick % LAYER_INTERVALS['personal'] == 0:

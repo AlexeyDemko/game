@@ -289,6 +289,22 @@ class MainWindow(QMainWindow):
                     item = QListWidgetItem(f"⚔️ {sect['name']} - {sect['philosophy']} ({sect['character']})")
                     self.sects_list.addItem(item)
         
+        # Update characters tab with player info
+        if self.engine.player:
+            if self.characters_list.count() == 0:  # Only populate if empty
+                player = self.engine.player
+                player_info = (
+                    f"👤 <b>{player.name}</b> - {player.cultivation.get_stage_name()} Lvl {player.cultivation.sublevel}<br>"
+                    f"   Talent: {player.talent} | HP: {player.hp:.0f}/{player.max_hp:.0f}<br>"
+                    f"   Region: {player.region_id} | Sect: {'None' if not player.sect_id else player.sect_id}<br>"
+                    f"   Techniques: {len(player.techniques)} | Items: {len(player.inventory)}"
+                )
+                item = QListWidgetItem(player_info)
+                self.characters_list.addItem(item)
+                
+                # Log player creation
+                logging.info(f"UI: Player '{player.name}' displayed in Characters tab")
+        
         # Get and display recent events
         events = self.engine.get_events(5)
         if events:

@@ -7,30 +7,23 @@
 __pycache__/
 
 # Virtual environments
-venv/
 .venv/
-.env
-.env.local
-
-# Editors
-.vscode/
-.idea/
+venv/
 
 # Logs
 *.log
 
-# Coverage reports
-.coverage
-coverage/
-htmlcov/
-
-# Build artifacts
-build/
-dist/
-*.egg-info/
-
 # Temporary files
 *.tmp
+
+# Editor/IDE files
+.vscode/
+.idea/
 *.swp
-*~
+*.swo
+
+# Environment files
+.env
+.env.local
+*.env.*
 ```
