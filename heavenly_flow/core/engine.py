@@ -205,20 +205,25 @@ class GameEngine:
             progress = self.player.cultivate(qi_density=qi_density)
             logger.debug(f"Tick {tick}: Player cultivated, gained {progress:.2f}% progress")
             
-            # Log cultivation event every 10 ticks to avoid spam
-            if tick % 10 == 0:
-                self.add_event(
-                    event_type="cultivation",
-                    message=f"{self.player.name} cultivated diligently, gaining {progress:.1f}% progress",
-                    data={'progress': progress, 'qi_density': qi_density}
-                )
-            
-            # Log breakthrough events
+            # Check if player is ready for breakthrough
             if self.player.cultivation.progress >= 100 and self.player.cultivation.sublevel >= 9:
                 self.add_event(
+                    event_type="breakthrough_ready",
+                    message=f"{self.player.name} is ready for breakthrough to {self.player.cultivation.get_stage_name()}!",
+                    data={'stage': self.player.cultivation.get_stage_name(), 'sublevel': self.player.cultivation.sublevel, 'character_id': self.player.id}
+                )
+            elif self.player.cultivation.progress >= 100:
+                self.add_event(
                     event_type="cultivation",
-                    message=f"{self.player.name} is ready for breakthrough!",
-                    data={'stage': self.player.cultivation.get_stage_name(), 'sublevel': self.player.cultivation.sublevel}
+                    message=f"{self.player.name} reached 100% progress at sublevel {self.player.cultivation.sublevel}. Max sublevel needed for breakthrough.",
+                    data={'progress': progress, 'character_id': self.player.id}
+                )
+            # Log cultivation event every 50 ticks to avoid spam
+            elif tick % 50 == 0:
+                self.add_event(
+                    event_type="cultivation",
+                    message=f"{self.player.name} cultivated, current progress: {self.player.cultivation.progress:.1f}%",
+                    data={'progress': self.player.cultivation.progress, 'qi_density': qi_density, 'character_id': self.player.id}
                 )
         
         # Layer 4: Personal - NPCs cultivate, move, interact
