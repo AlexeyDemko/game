@@ -74,6 +74,9 @@ def main():
     
     window.time_speed_changed.connect(on_speed_changed)
     
+    # Start engine (ticks will flow when speed is not paused)
+    engine.start(TimeSpeed.X1)
+    
     # Start engine update timer
     update_timer = QTimer()
     def update_engine():

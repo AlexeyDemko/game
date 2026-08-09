@@ -1,32 +1,43 @@
 ```
-# Compiled Python files
-*.pyc
+# Database files
+*.db
+
+# Python
 __pycache__/
-
-# Virtual environments
-.venv/
-venv/
+*.pyc
+*.pyo
+*.pyd
+.Python
 env/
-
-# Logs
+venv/
+.venv/
+.ENV
+.python-version
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
 *.log
+*.pot
+*.po
+*~
+.pytest_cache/
+.mypy_cache/
+.hypothesis/
 
-# Temporary files
-*.tmp
-*.swp
-
-# Environment files
-.env
-.env.local
-*.env.*
-
-# Editor/IDE files
+# IDE
 .vscode/
 .idea/
-*.pyc
-__pycache__/
+*.swp
+*.swo
+*.tmp
 
-# Build/dist directories
-build/
-dist/
+# OS
+.DS_Store
+Thumbs.db
 ```

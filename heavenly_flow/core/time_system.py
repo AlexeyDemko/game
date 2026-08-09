@@ -36,6 +36,7 @@ class TimeSystem:
         self._last_real_time = 0.0
         self._tick_callbacks: list[Callable[[int], None]] = []
         self._is_running = False
+        self._accumulated_time = 0.0  # Accumulate fractional time between updates
         
     @property
     def current_tick(self) -> int:
@@ -118,7 +119,10 @@ class TimeSystem:
         }
         speed_multiplier = speed_multipliers[self._speed]
         
-        ticks_to_process = int(elapsed * speed_multiplier / TICK_DURATION_SECONDS)
+        # Accumulate elapsed time and calculate ticks
+        self._accumulated_time += elapsed * speed_multiplier
+        ticks_to_process = int(self._accumulated_time / TICK_DURATION_SECONDS)
+        self._accumulated_time -= ticks_to_process * TICK_DURATION_SECONDS
         
         return max(0, ticks_to_process)
     
