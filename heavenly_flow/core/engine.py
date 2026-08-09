@@ -65,7 +65,7 @@ class GameEngine:
             # Initialize world
             from world.generator import WorldGenerator
             generator = WorldGenerator(self.database, seed)
-            self.world = generator.generate_world()
+            self.world = generator.generate_world(engine=self)
             
             logger.info(f"World generated: {self.world.name}")
             logger.info(f"Regions: {len(self.world.regions)}, Sects: {len(self.world.sects)}")
