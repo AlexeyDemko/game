@@ -314,32 +314,52 @@ class MainWindow(QMainWindow):
         
         player = self.engine.player
         if player.cultivation.progress >= 100 and player.cultivation.sublevel >= 9:
-            # Attempt breakthrough
-            success, message = player.attempt_breakthrough(use_items=True)
-            self.event_log.append(f"{'✅' if success else '❌'} {message}")
+            # Attempt breakthrough using cultivation system
+            from systems.cultivation import CultivationSystem
+            cult_system = CultivationSystem()
+            
+            # Check for breakthrough items
+            breakthrough_bonus = 0.0
+            use_items = False
+            for item in player.inventory:
+                if item.get('type') == 'breakthrough':
+                    breakthrough_bonus = item.get('success_bonus', 0.1)
+                    use_items = True
+                    break
+            
+            success, message = cult_system.attempt_breakthrough(
+                player, 
+                use_items=use_items,
+                items_bonus=breakthrough_bonus
+            )
+            
+            icon = "✅" if success else "❌"
+            self.event_log.append(f"{icon} {message}")
             
             # Update UI
             self._update_ui()
         else:
-            self.event_log.append("⚠️ Not ready for breakthrough! Need 100% progress and max sublevel.")
+            self.event_log.append("⚠️ Not ready for breakthrough! Need 100% progress and max sublevel (9).")
     
     def _on_gacha_clicked(self):
         """Handle gacha pull button click."""
         if not self.engine or not self.engine.player:
             return
         
-        from systems.items import GachaSystem
+        from systems.items import GachaSystem, Inventory
         gacha = GachaSystem()
         items = gacha.pull(3)
         
         self.event_log.append("🎰 <b>Heavenly Eye Pull:</b>")
         for item in items:
-            self.event_log.append(f"   Obtained: <span style='color:{item.rarity.color}'>{item}</span>")
-            self.engine.player.add_item({
+            self.event_log.append(f"   Obtained: <span style='color:{item.rarity.color}'>{item}</span> - {item.effect_description}")
+            # Add to player inventory using new Item class format
+            self.engine.player.inventory.append({
                 'name': item.name,
                 'type': item.item_type.value.lower().replace(' ', '_'),
                 'rarity': item.rarity.value,
                 'effect_value': item.effect_value,
+                'success_bonus': item.effect_value if item.item_type == item.item_type.BREAKTHROUGH_PILL else 0,
             })
         
         self._update_ui()
