@@ -49,9 +49,9 @@ def main():
     selected_bonuses = rebirth_dialog.get_selected_bonuses()
     logging.info(f"Player selected bonuses: {selected_bonuses}")
     
-    # Initialize engine with optional seed
+    # Initialize engine with optional seed and bonuses
     seed = None  # Could get from UI later
-    if not engine.initialize(seed):
+    if not engine.initialize(seed, selected_bonuses):
         logging.error("Failed to initialize engine!")
         sys.exit(1)
     
