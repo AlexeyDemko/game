@@ -382,9 +382,13 @@ class World:
                 region_qi[region.id] = region.qi_density
             
             world_state = {
+                'current_tick': tick,
                 'region_qi_density': region_qi,
+                'region_names': {region.id: region.name for region in self.regions},
+                'region_danger': {region.id: region.danger_level for region in self.regions},
                 'regions': self.regions,
                 'sects': self.sects,
+                'cultivation_system': getattr(engine, 'cultivation_system', None) if engine else None,
             }
             
             # NPC takes action

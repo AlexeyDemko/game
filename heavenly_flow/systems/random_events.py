@@ -1,50 +1,52 @@
 """
-Random events system for cultivation game.
-Generates interesting events for players and NPCs.
+Procedural event generation for Heavenly Flow.
+
+Events are assembled from character/world state and procedural item rewards.
+Ordinary cultivation ticks are deliberately excluded: only noticeable changes,
+opportunities, setbacks and discoveries enter the journal.
 """
 
+from __future__ import annotations
+
 import random
-from enum import Enum
 from dataclasses import dataclass, field
-from typing import Optional, List, Dict, Callable
-from datetime import datetime
+from enum import Enum
+from typing import Dict, Optional
+
+from systems.items import ItemRarity, ItemType, ProceduralItemFactory
 
 
 class EventType(Enum):
-    """Types of random events."""
-    DISCOVERY = "discovery"      # Found item, herb, legacy
-    COMBAT = "combat"           # Fight with enemy/beast
-    SOCIAL = "social"           # Met someone, made friend/enemy
-    SECT = "sect"               # Sect-related event
-    LEGACY = "legacy"           # Found ancient inheritance
-    BREAKTHROUGH = "breakthrough"  # Attempting breakthrough
-    CULTIVATION = "cultivation"    # Special cultivation event
-    MISFORTUNE = "misfortune"   # Bad luck event
-    OPPORTUNITY = "opportunity" # Rare opportunity
+    DISCOVERY = "discovery"
+    COMBAT = "combat"
+    SOCIAL = "social"
+    SECT = "sect"
+    LEGACY = "legacy"
+    BREAKTHROUGH = "breakthrough"
+    CULTIVATION = "cultivation"
+    MISFORTUNE = "misfortune"
+    OPPORTUNITY = "opportunity"
 
 
 class EventImportance(Enum):
-    """Event importance levels for filtering."""
-    TRIVIAL = 1      # Minor events, can be skipped in logs
-    MINOR = 2        # Somewhat notable
-    NORMAL = 3       # Standard events
-    IMPORTANT = 4    # Should always show
-    CRITICAL = 5     # Major events (death, legendary discovery)
+    TRIVIAL = 1
+    MINOR = 2
+    NORMAL = 3
+    IMPORTANT = 4
+    CRITICAL = 5
 
 
 @dataclass
 class GameEvent:
-    """Represents a game event."""
     event_type: EventType
     title: str
     description: str
-    source: str  # Character name who triggered the event
+    source: str
     importance: EventImportance = EventImportance.NORMAL
-    timestamp: int = 0  # Tick number
-    data: Dict = field(default_factory=dict)  # Additional event data
-    
+    timestamp: int = 0
+    data: Dict = field(default_factory=dict)
+
     def to_log_string(self) -> str:
-        """Convert event to log string."""
         icon = {
             EventType.DISCOVERY: "🔍",
             EventType.COMBAT: "⚔️",
@@ -56,11 +58,11 @@ class GameEvent:
             EventType.MISFORTUNE: "⚠️",
             EventType.OPPORTUNITY: "🌟",
         }.get(self.event_type, "📝")
-        
-        return f"[Tick {self.timestamp}] {icon} {self.source}: {self.title} - {self.description}"
-    
+        cause = self.data.get("cause")
+        because = f" Because {cause}." if cause else ""
+        return f"[Tick {self.timestamp}] {icon} {self.source}: {self.title} - {self.description}{because}"
+
     def to_dict(self) -> Dict:
-        """Convert to dictionary for serialization."""
         return {
             "type": self.event_type.value,
             "title": self.title,
@@ -68,175 +70,38 @@ class GameEvent:
             "source": self.source,
             "importance": self.importance.value,
             "timestamp": self.timestamp,
-            "data": self.data,
+            "data": dict(self.data),
         }
 
 
-# Event templates with variable placeholders
-EVENT_TEMPLATES: Dict[EventType, List[Dict]] = {
-    EventType.DISCOVERY: [
-        {
-            "title": "Found Hidden Herb",
-            "description": "Discovered a {item_name} while exploring.",
-            "importance": EventImportance.NORMAL,
-        },
-        {
-            "title": "Treasure Chest",
-            "description": "Found an ancient chest containing {item_name}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-        {
-            "title": "Rare Material",
-            "description": "Stumbled upon a deposit of {item_name}.",
-            "importance": EventImportance.MINOR,
-        },
-    ],
-    EventType.COMBAT: [
-        {
-            "title": "Beast Attack",
-            "description": "Attacked by a {enemy_type}! Victory: {victory}.",
-            "importance": EventImportance.NORMAL,
-        },
-        {
-            "title": "Duel with Rival",
-            "description": "Challenged by {enemy_name}. Outcome: {outcome}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-        {
-            "title": "Ambush",
-            "description": "Ambushed by {enemy_type}. Managed to {result}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-    ],
-    EventType.SOCIAL: [
-        {
-            "title": "New Acquaintance",
-            "description": "Met {person_name}, a cultivator from {origin}.",
-            "importance": EventImportance.MINOR,
-        },
-        {
-            "title": "Made an Enemy",
-            "description": "Offended {person_name} over {reason}.",
-            "importance": EventImportance.NORMAL,
-        },
-        {
-            "title": "Formed Alliance",
-            "description": "Became allies with {person_name}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-    ],
-    EventType.SECT: [
-        {
-            "title": "Sect Invitation",
-            "description": "Received invitation to join {sect_name}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-        {
-            "title": "Sect Mission",
-            "description": "Completed mission for {sect_name}. Reward: {reward}.",
-            "importance": EventImportance.NORMAL,
-        },
-        {
-            "title": "Sect Conflict",
-            "description": "{sect_name} clashed with {enemy_sect}.",
-            "importance": EventImportance.NORMAL,
-        },
-    ],
-    EventType.LEGACY: [
-        {
-            "title": "Ancient Inheritance",
-            "description": "Discovered legacy of {ancestor_name}. Gained: {reward}.",
-            "importance": EventImportance.CRITICAL,
-        },
-        {
-            "title": "Hidden Cave",
-            "description": "Found hidden cave with {contents}.",
-            "importance": EventImportance.CRITICAL,
-        },
-        {
-            "title": "Spiritual Insight",
-            "description": "Comprehended ancient technique: {technique_name}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-    ],
-    EventType.BREAKTHROUGH: [
-        {
-            "title": "Breakthrough Success",
-            "description": "Successfully broke through to {stage_name}!",
-            "importance": EventImportance.CRITICAL,
-        },
-        {
-            "title": "Breakthrough Failed",
-            "description": "Failed to break through. Lost {loss}% progress.",
-            "importance": EventImportance.IMPORTANT,
-        },
-        {
-            "title": "Breakthrough with Injury",
-            "description": "Broke through but suffered {injury_type}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-    ],
-    EventType.CULTIVATION: [
-        {
-            "title": "Deep Meditation",
-            "description": "Entered deep meditation. Progress boosted by {boost}%.",
-            "importance": EventImportance.NORMAL,
-        },
-        {
-            "title": "Energy Surge",
-            "description": "Experienced sudden energy surge. Gained {gain}% progress.",
-            "importance": EventImportance.MINOR,
-        },
-        {
-            "title": "Realm Stabilization",
-            "description": "Stabilized cultivation base. Efficiency increased.",
-            "importance": EventImportance.NORMAL,
-        },
-    ],
-    EventType.MISFORTUNE: [
-        {
-            "title": "Cultivation Deviation",
-            "description": "Suffered qi deviation. Lost {loss}% progress.",
-            "importance": EventImportance.IMPORTANT,
-        },
-        {
-            "title": "Robbed",
-            "description": "Ambushed and robbed of {lost_item}.",
-            "importance": EventImportance.IMPORTANT,
-        },
-        {
-            "title": "Poisoned",
-            "description": "Ingested poisoned pill. Suffered {effect}.",
-            "importance": EventImportance.NORMAL,
-        },
-    ],
-    EventType.OPPORTUNITY: [
-        {
-            "title": "Secret Realm Opens",
-            "description": "Secret realm opened nearby! Duration: {duration} days.",
-            "importance": EventImportance.CRITICAL,
-        },
-        {
-            "title": "Auction House",
-            "description": "Rare auction starting. Featured item: {item_name}.",
-            "importance": EventImportance.NORMAL,
-        },
-        {
-            "title": "Master's Guidance",
-            "description": "Received guidance from elder. Cultivation speed +{boost}%.",
-            "importance": EventImportance.IMPORTANT,
-        },
-    ],
-}
-
-
 class RandomEventsGenerator:
-    """Generates random events for characters."""
-    
+    """Condition-aware procedural event generator."""
+
+    BASE_EVENT_CHANCE = 0.07
+    EVENT_COOLDOWN_TICKS = 10
+
+    NAMES = [
+        "Li Wei", "Zhang San", "Wu Feng", "Chen Yu", "Liu Xiang",
+        "Zhao Min", "Sun Mei", "Zhou Lan", "Huang Long", "Xu Jing",
+    ]
+    BEASTS = [
+        "ironhide boar", "moonfang wolf", "storm crane", "ashen serpent",
+        "jade mantis", "blood-eyed ape", "mist fox",
+    ]
+    ANOMALIES = [
+        "a spiral of reversed Qi", "a rain of pale spirit sparks",
+        "a crack in the local ley line", "a field where sound disappears",
+        "a sudden tide of ancient sword intent",
+    ]
+    INSIGHTS = [
+        "the rhythm between breath and meridian", "a flaw in your circulation cycle",
+        "the balance between intent and restraint", "the hidden cadence of the local Qi",
+        "a fragment of meaning within your cultivation path",
+    ]
+
     def __init__(self):
-        self._event_templates = EVENT_TEMPLATES
-        self._last_event_tick: Dict[str, int] = {}  # Track last event per character
-    
+        self._last_event_tick: Dict[str, int] = {}
+
     def generate_event(
         self,
         character_name: str,
@@ -245,185 +110,242 @@ class RandomEventsGenerator:
         character_luck: float,
         current_tick: int,
         context: Optional[Dict] = None,
+        force: bool = False,
     ) -> Optional[GameEvent]:
-        """
-        Generate a random event for a character.
-        
-        Args:
-            character_name: Name of the character
-            character_stage: Current cultivation stage
-            character_talent: Talent value (0-1)
-            character_luck: Luck value (0-1)
-            current_tick: Current game tick
-            context: Additional context (location, sect, etc.)
-        
-        Returns:
-            GameEvent or None if no event generated
-        """
-        # Check cooldown (minimum 5 ticks between events per character)
-        last_tick = self._last_event_tick.get(character_name, -10)
-        if current_tick - last_tick < 5:
+        context = dict(context or {})
+        last_tick = self._last_event_tick.get(character_name, -10_000)
+        if not force and current_tick - last_tick < self.EVENT_COOLDOWN_TICKS:
             return None
-        
-        # Base chance 25%, modified by luck
-        base_chance = 0.25
-        luck_modifier = character_luck * 0.15  # Up to +15% with max luck
-        final_chance = min(base_chance + luck_modifier, 0.5)  # Cap at 50%
-        
-        if random.random() > final_chance:
+
+        luck = max(0.0, min(1.0, character_luck))
+        danger = max(1, int(context.get("danger", 5)))
+        chance = self.BASE_EVENT_CHANCE + luck * 0.035 + max(0, danger - 5) * 0.004
+        if not force and random.random() > min(0.16, chance):
             return None
-        
-        # Select event type based on weights
-        event_type = self._select_event_type(character_stage, context)
-        
-        # Get template for this event type
-        templates = self._event_templates.get(event_type, [])
-        if not templates:
-            return None
-        
-        template = random.choice(templates)
-        
-        # Fill in variables
-        filled_description = self._fill_template(
-            template["description"],
-            character_stage,
-            character_talent,
-            character_luck,
-            context,
-        )
-        
-        event = GameEvent(
+
+        event_type = self._select_event_type(character_stage, luck, context)
+        event = self._build_event(
             event_type=event_type,
-            title=template["title"],
-            description=filled_description,
-            source=character_name,
-            importance=template.get("importance", EventImportance.NORMAL),
-            timestamp=current_tick,
-            data=context or {},
+            character_name=character_name,
+            stage=character_stage,
+            talent=character_talent,
+            luck=luck,
+            current_tick=current_tick,
+            context=context,
         )
-        
-        self._last_event_tick[character_name] = current_tick
+        if event:
+            self._last_event_tick[character_name] = current_tick
         return event
-    
-    def _select_event_type(self, stage: int, context: Optional[Dict]) -> EventType:
-        """Select event type based on character state."""
-        weights = {
-            EventType.DISCOVERY: 20,
-            EventType.COMBAT: 15,
-            EventType.SOCIAL: 10,
-            EventType.SECT: 10 if context and context.get("sect") else 5,
-            EventType.LEGACY: 3,  # Rare
-            EventType.BREAKTHROUGH: 5,
-            EventType.CULTIVATION: 15,
-            EventType.MISFORTUNE: 8,
-            EventType.OPPORTUNITY: 5,
-        }
-        
-        # Adjust weights based on stage
-        if stage >= 3:
-            weights[EventType.LEGACY] += 2
-            weights[EventType.OPPORTUNITY] += 3
-        
-        # Normalize weights
-        total = sum(weights.values())
-        choices = list(weights.keys())
-        weight_values = list(weights.values())
-        
-        return random.choices(choices, weights=weight_values, k=1)[0]
-    
-    def _fill_template(
+
+    def generate_followup(
         self,
-        template: str,
+        previous_event: GameEvent,
+        character_name: str,
+        character_stage: int,
+        character_talent: float,
+        character_luck: float,
+        current_tick: int,
+        context: Optional[Dict] = None,
+    ) -> Optional[GameEvent]:
+        """Generate a consequence whose type depends on the previous event."""
+        context = dict(context or {})
+        followup_map = {
+            EventType.DISCOVERY: [EventType.COMBAT, EventType.LEGACY, EventType.OPPORTUNITY],
+            EventType.COMBAT: [EventType.DISCOVERY, EventType.MISFORTUNE, EventType.SOCIAL],
+            EventType.SOCIAL: [EventType.OPPORTUNITY, EventType.COMBAT, EventType.SECT],
+            EventType.OPPORTUNITY: [EventType.LEGACY, EventType.CULTIVATION, EventType.DISCOVERY],
+            EventType.LEGACY: [EventType.COMBAT, EventType.CULTIVATION, EventType.OPPORTUNITY],
+            EventType.MISFORTUNE: [EventType.CULTIVATION, EventType.SOCIAL, EventType.OPPORTUNITY],
+            EventType.CULTIVATION: [EventType.OPPORTUNITY, EventType.DISCOVERY, EventType.MISFORTUNE],
+            EventType.SECT: [EventType.SOCIAL, EventType.COMBAT, EventType.OPPORTUNITY],
+        }
+        candidates = followup_map.get(previous_event.event_type)
+        if not candidates:
+            return None
+
+        event_type = random.choice(candidates)
+        context["cause"] = f"the earlier event '{previous_event.title}' left unresolved consequences"
+        context["previous_title"] = previous_event.title
+        return self._build_event(
+            event_type=event_type,
+            character_name=character_name,
+            stage=character_stage,
+            talent=character_talent,
+            luck=max(0.0, min(1.0, character_luck)),
+            current_tick=current_tick,
+            context=context,
+        )
+
+    def _select_event_type(self, stage: int, luck: float, context: Dict) -> EventType:
+        danger = max(1, int(context.get("danger", 5)))
+        qi_density = max(1, int(context.get("qi_density", 5)))
+        has_sect = bool(context.get("sect"))
+
+        weights = {
+            EventType.DISCOVERY: 22 + luck * 8,
+            EventType.COMBAT: 8 + danger * 2.5,
+            EventType.SOCIAL: 10,
+            EventType.SECT: 9 if has_sect else 2,
+            EventType.LEGACY: 2 + max(0, stage - 2) * 1.5 + luck * 3,
+            EventType.CULTIVATION: 10 + max(0, qi_density - 5) * 2,
+            EventType.MISFORTUNE: 10 + max(0, danger - 5) * 2,
+            EventType.OPPORTUNITY: 7 + luck * 7,
+        }
+        choices = list(weights)
+        return random.choices(choices, weights=[weights[key] for key in choices], k=1)[0]
+
+    def _build_event(
+        self,
+        event_type: EventType,
+        character_name: str,
         stage: int,
         talent: float,
         luck: float,
-        context: Optional[Dict],
-    ) -> str:
-        """Fill template variables with actual values."""
-        replacements = {
-            "{item_name}": self._get_random_item_name(),
-            "{enemy_type}": random.choice(["spirit beast", "rogue cultivator", "demonic beast", "rival"]),
-            "{enemy_name}": self._get_random_name(),
-            "{person_name}": self._get_random_name(),
-            "{origin}": random.choice(["a nearby sect", "the wilderness", "a distant land", "the mortal world"]),
-            "{reason}": random.choice(["a misunderstanding", "competition for resources", "ancient feud", "insult"]),
-            "{sect_name}": context.get("sect", "Unknown Sect") if context else "Unknown Sect",
-            "{reward}": self._get_random_reward(),
-            "{ancestor_name}": self._get_random_ancestor_name(),
-            "{stage_name}": self._get_stage_name(stage + 1),
-            "{loss}": str(random.randint(10, 50)),
-            "{outcome}": random.choice(["victory", "defeat", "draw", "fled"]),
-            "{result}": random.choice(["escape", "fight back", "negotiate"]),
-            "{injury_type}": random.choice(["qi deviation", "meridian damage", "soul injury"]),
-            "{technique_name}": self._get_random_technique_name(),
-            "{contents}": random.choice(["ancient pills", "technique scrolls", "spirit stones"]),
-            "{boost}": str(random.randint(10, 50)),
-            "{gain}": str(random.randint(1, 5)),
-            "{duration}": str(random.randint(3, 30)),
-            "{lost_item}": random.choice(["spirit stones", "a precious pill", "a weapon"]),
-            "{effect}": random.choice(["nausea", "temporary weakness", "qi disruption"]),
-        }
-        
-        result = template
-        for key, value in replacements.items():
-            result = result.replace(key, value)
-        
-        return result
-    
-    def _get_random_item_name(self) -> str:
-        """Get random item name."""
-        items = [
-            "Spirit Herb", "Golden Lotus", "Blood Ginseng", "Moon Orchid",
-            "Thunder Bamboo", "Phoenix Feather", "Dragon Scale", "Ice Crystal",
-        ]
-        return random.choice(items)
-    
-    def _get_random_name(self) -> str:
-        """Get random character name."""
-        names = [
-            "Li Wei", "Zhang San", "Wu Feng", "Chen Yu", "Liu Xiang",
-            "Zhao Min", "Sun Mei", "Zhou Lan", "Huang Long", "Xu Jing",
-        ]
-        return random.choice(names)
-    
-    def _get_random_ancestor_name(self) -> str:
-        """Get random ancestor name."""
-        names = [
-            "Immortal Void", "Heavenly Sage", "Demon Lord", "Divine Phoenix",
-            "Ancient Dragon", "Moon Immortal", "Star Monarch",
-        ]
-        return random.choice(names)
-    
-    def _get_random_technique_name(self) -> str:
-        """Get random technique name."""
-        names = [
-            "Nine Heavens Art", "Eternal Spring Technique", "Blazing Sun Fist",
-            "Frozen Moon Palm", "Thunder God's Wrath", "Phantom Steps",
-        ]
-        return random.choice(names)
-    
-    def _get_random_reward(self) -> str:
-        """Get random reward description."""
-        rewards = [
-            "100 spirit stones", "cultivation pill", "technique manual",
-            "ancient artifact", "mapping scroll", "rare herb",
-        ]
-        return random.choice(rewards)
-    
-    def _get_stage_name(self, stage: int) -> str:
-        """Get stage name from number."""
-        stages = [
-            "Mortal", "Qi Condensation", "Foundation Establishment",
-            "Golden Core", "Nascent Soul", "Spirit Severing",
-            "Dao Seeking", "Immortal",
-        ]
-        if 0 <= stage < len(stages):
-            return stages[stage]
-        return f"Stage {stage}"
+        current_tick: int,
+        context: Dict,
+    ) -> GameEvent:
+        region = context.get("region_name", "the surrounding region")
+        cause = context.get("cause")
+        common_data = {"region": context.get("region"), "region_name": region}
+        if cause:
+            common_data["cause"] = cause
+
+        if event_type == EventType.DISCOVERY:
+            item = ProceduralItemFactory.create_random_item(stage=stage, luck=luck * 100)
+            locations = ["beneath a split boulder", "inside a collapsed shrine", "under tangled spirit roots", "beside a dried ley-line well"]
+            return GameEvent(
+                event_type, "Unexpected Find",
+                f"You noticed a hidden spiritual trace {random.choice(locations)} and recovered {item.name}.",
+                character_name,
+                EventImportance.IMPORTANT if item.rarity.rank >= ItemRarity.EPIC.rank else EventImportance.NORMAL,
+                current_tick,
+                {**common_data, "reward_item": item.to_dict()},
+            )
+
+        if event_type == EventType.CULTIVATION:
+            if random.random() < 0.82:
+                delta = round(random.uniform(6.0, 16.0) * (0.8 + talent * 0.4), 1)
+                return GameEvent(
+                    event_type, "Sudden Insight",
+                    f"While meditating in {region}, you understood {random.choice(self.INSIGHTS)}. Cultivation surged by {delta}%.",
+                    character_name, EventImportance.IMPORTANT, current_tick,
+                    {**common_data, "progress_delta": delta},
+                )
+            delta = -round(random.uniform(5.0, 12.0), 1)
+            return GameEvent(
+                EventType.MISFORTUNE, "Qi Deviation",
+                f"A hidden imbalance erupted during meditation. Your circulation destabilized and cultivation fell by {abs(delta)}%.",
+                character_name, EventImportance.IMPORTANT, current_tick,
+                {**common_data, "progress_delta": delta},
+            )
+
+        if event_type == EventType.MISFORTUNE:
+            choices = ["poisonous miasma", "a ruptured ley line", "a backlash of hostile spiritual intent"]
+            progress_loss = -round(random.uniform(4.0, 13.0), 1)
+            hp_loss = -round(random.uniform(3.0, 12.0), 1)
+            return GameEvent(
+                event_type, "Unstable Spiritual Current",
+                f"You were caught in {random.choice(choices)} near {region}. Your foundation shook before you escaped.",
+                character_name, EventImportance.NORMAL, current_tick,
+                {**common_data, "progress_delta": progress_loss, "hp_delta": hp_loss},
+            )
+
+        if event_type == EventType.COMBAT:
+            enemy = random.choice(self.BEASTS)
+            win_chance = min(0.90, 0.48 + talent * 0.30 + stage * 0.035)
+            victory = random.random() < win_chance
+            if victory:
+                reward = ProceduralItemFactory.create_random_item(
+                    stage=stage,
+                    luck=min(100, luck * 100 + 8),
+                    item_type=ItemType.MATERIAL if random.random() < 0.65 else None,
+                )
+                return GameEvent(
+                    event_type, "Predator in the Mist",
+                    f"A {enemy} attacked near {region}. You defeated it and recovered {reward.name} from the aftermath.",
+                    character_name, EventImportance.NORMAL, current_tick,
+                    {**common_data, "victory": True, "reward_item": reward.to_dict()},
+                )
+            hp_loss = -round(random.uniform(8.0, 22.0), 1)
+            return GameEvent(
+                event_type, "Predator in the Mist",
+                f"A {enemy} forced you into a difficult retreat near {region}. You escaped wounded.",
+                character_name, EventImportance.IMPORTANT, current_tick,
+                {**common_data, "victory": False, "hp_delta": hp_loss},
+            )
+
+        if event_type == EventType.SOCIAL:
+            other = random.choice(self.NAMES)
+            situations = [
+                "shared a warning about a dangerous road",
+                "offered a fragment of local knowledge",
+                "challenged your interpretation of a cultivation principle",
+                "asked for help identifying an old inscription",
+            ]
+            return GameEvent(
+                event_type, "A Meaningful Encounter",
+                f"You met {other} in {region}. The cultivator {random.choice(situations)}.",
+                character_name, EventImportance.NORMAL, current_tick,
+                {**common_data, "other_name": other},
+            )
+
+        if event_type == EventType.SECT:
+            sect = context.get("sect", "a nearby sect")
+            return GameEvent(
+                event_type, "Sect Rumor",
+                f"Disciples of {sect} are gathering after a dispute over a newly discovered spiritual vein in {region}.",
+                character_name, EventImportance.NORMAL, current_tick,
+                {**common_data, "sect": sect},
+            )
+
+        if event_type == EventType.LEGACY:
+            item = ProceduralItemFactory.create_random_item(
+                stage=stage,
+                luck=min(100, luck * 100 + 20),
+                min_rarity=ItemRarity.RARE,
+            )
+            ancestor = random.choice(["Immortal Void", "Sage of Nine Rivers", "the Ashen Sword Monarch", "Lady Starweaver"])
+            delta = round(random.uniform(8.0, 20.0), 1)
+            return GameEvent(
+                event_type, "Fragment of an Ancient Legacy",
+                f"A damaged inheritance left by {ancestor} resonated with you. It revealed {item.name} and sharpened your understanding.",
+                character_name, EventImportance.CRITICAL, current_tick,
+                {**common_data, "reward_item": item.to_dict(), "progress_delta": delta, "ancestor": ancestor},
+            )
+
+        anomaly = random.choice(self.ANOMALIES)
+        if event_type == EventType.OPPORTUNITY:
+            if random.random() < 0.55:
+                item = ProceduralItemFactory.create_random_item(
+                    stage=stage,
+                    luck=min(100, luck * 100 + 12),
+                    min_rarity=ItemRarity.UNCOMMON,
+                )
+                return GameEvent(
+                    event_type, "Qi Anomaly",
+                    f"You discovered {anomaly} in {region}. At its center rested {item.name}.",
+                    character_name, EventImportance.IMPORTANT, current_tick,
+                    {**common_data, "reward_item": item.to_dict()},
+                )
+            delta = round(random.uniform(7.0, 18.0), 1)
+            return GameEvent(
+                event_type, "Qi Anomaly",
+                f"You discovered {anomaly} in {region} and used it to refine your cultivation by {delta}%.",
+                character_name, EventImportance.IMPORTANT, current_tick,
+                {**common_data, "progress_delta": delta},
+            )
+
+        return GameEvent(
+            event_type, "Unrecorded Phenomenon", f"Something unusual occurred in {region}.",
+            character_name, EventImportance.NORMAL, current_tick, common_data,
+        )
 
 
-# Global instance
 _events_generator = RandomEventsGenerator()
+
+
+def get_events_generator() -> RandomEventsGenerator:
+    return _events_generator
 
 
 def generate_random_event(
@@ -434,12 +356,11 @@ def generate_random_event(
     current_tick: int,
     context: Optional[Dict] = None,
 ) -> Optional[GameEvent]:
-    """Generate a random event using global generator."""
     return _events_generator.generate_event(
-        character_name,
-        character_stage,
-        character_talent,
-        character_luck,
-        current_tick,
-        context,
+        character_name=character_name,
+        character_stage=character_stage,
+        character_talent=character_talent,
+        character_luck=character_luck,
+        current_tick=current_tick,
+        context=context,
     )

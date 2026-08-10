@@ -9,6 +9,7 @@ from enum import Enum
 import random
 
 from .character import Character, CharacterType, PersonalityTrait
+from systems.items import Inventory, Item, ItemType, ProceduralItemFactory
 
 
 if TYPE_CHECKING:
@@ -55,8 +56,8 @@ class NPC(Character):
         self.known_allies: List[int] = []
         self.known_resources: List[Dict[str, Any]] = []
         
-        # Inventory for items found/generated
-        self.inventory: List[Dict[str, Any]] = []
+        # Shared typed inventory used by players and NPCs.
+        self.inventory = Inventory(max_slots=30)
     
     def evaluate_priorities(self, tick: int, world_state: Dict[str, Any]) -> AIAction:
         """
@@ -248,105 +249,98 @@ class NPC(Character):
         return result
     
     def _execute_cultivate(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute cultivation action."""
+        """Cultivate silently; only a breakthrough is noteworthy enough for the journal."""
         qi_density = world_state.get('region_qi_density', {}).get(self.region_id, 5)
-        progress = self.cultivate(qi_density=qi_density)
-        
-        # Don't log every cultivation tick - only every 10 ticks or on breakthrough
-        if self.cultivation.progress >= 100 or world_state.get('current_tick', 0) % 10 == 0:
+        self.cultivate(qi_density=qi_density)
+
+        if self.cultivation.can_breakthrough():
+            from systems.cultivation import CultivationSystem
+
+            cultivation_system = world_state.get('cultivation_system') or CultivationSystem()
+            pill = self.inventory.get_best_breakthrough_item(self.cultivation.stage)
+            item_bonus = pill.effect_value if pill else 0.0
+            success, message = cultivation_system.attempt_breakthrough(
+                self,
+                use_items=pill is not None,
+                items_bonus=item_bonus,
+            )
+            if pill is not None:
+                self.inventory.remove_item(pill.name, 1)
+
             result['events'].append({
-                'type': 'npc_cultivation',
-                'message': f"{self.name} cultivated diligently, gaining {progress:.1f}% progress",
-                'data': {'progress': progress, 'character_id': self.id}
+                'type': 'npc_breakthrough' if success else 'npc_breakthrough_fail',
+                'message': f"{self.name}: {message}",
+                'data': {
+                    'character_id': self.id,
+                    'stage': self.cultivation.stage,
+                    'sublevel': self.cultivation.sublevel,
+                    'success': success,
+                },
             })
-        
+
         return result
-    
+
     def _execute_explore(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute exploration action - can find items or trigger events."""
-        # 30% chance to find something interesting
-        if random.random() < 0.3:
-            # Generate random event using the new system
-            try:
-                from systems.random_events import generate_random_event
-                
-                event = generate_random_event(
-                    character_name=self.name,
-                    character_stage=self.cultivation.stage,
-                    character_talent=self.talent / 100.0,
-                    character_luck=self.luck / 100.0,
-                    current_tick=world_state.get('current_tick', 0),
-                    context={'region': self.region_id}
-                )
-                
-                if event:
-                    result['events'].append({
-                        'type': 'npc_exploration',
-                        'message': f"{event.title} - {event.description}",
-                        'event_data': event.to_dict()
-                    })
-                    
-                    # If it's a discovery event, maybe add item to inventory
-                    if event.event_type.value == 'discovery':
-                        item_found = {
-                            'name': f"Found Item #{random.randint(1, 100)}",
-                            'type': 'material',
-                            'rarity': 'common'
-                        }
-                        self.inventory.append(item_found)
-                        result['events'].append({
-                            'type': 'item_found',
-                            'message': f"{self.name} found: {item_found['name']}",
-                        })
-            except Exception as e:
-                # Fallback if import fails
-                result['events'].append({
-                    'type': 'npc_exploration',
-                    'message': f"{self.name} explored and found something interesting",
-                })
-        else:
-            result['events'].append({
-                'type': 'npc_exploration',
-                'message': f"{self.name} explored the region",
-            })
-        
+        """Explore; journal only real discoveries/events, not routine wandering."""
+        if random.random() >= 0.22:
+            return result
+
+        from systems.random_events import generate_random_event
+
+        event = generate_random_event(
+            character_name=self.name,
+            character_stage=self.cultivation.stage,
+            character_talent=self.talent / 100.0,
+            character_luck=self.luck / 100.0,
+            current_tick=world_state.get('current_tick', 0),
+            context={
+                'region': self.region_id,
+                'region_name': world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}'),
+                'qi_density': world_state.get('region_qi_density', {}).get(self.region_id, 5),
+                'danger': world_state.get('region_danger', {}).get(self.region_id, 5),
+            },
+        )
+        if not event:
+            return result
+
+        reward_data = event.data.get('reward_item')
+        if reward_data:
+            self.inventory.add_item(Item.from_dict(reward_data))
+
+        result['events'].append({
+            'type': f'npc_{event.event_type.value}',
+            'message': f"{self.name}: {event.title} - {event.description}",
+            'data': event.to_dict(),
+        })
         return result
-    
+
     def _execute_fight(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute fight action - generates combat event."""
-        if not self.known_threats:
-            # No specific threats, random encounter
-            enemy_types = ["spirit beast", "rogue cultivator", "demonic beast", "rival"]
-            enemy = random.choice(enemy_types)
-            victory = random.random() > 0.4  # 60% win rate
-            
-            result['events'].append({
-                'type': 'npc_combat',
-                'message': f"{self.name} fought a {enemy}. Victory: {victory}",
-                'data': {'enemy': enemy, 'victory': victory}
-            })
-            
-            if victory and random.random() < 0.3:
-                # 30% chance to loot something
-                loot = {
-                    'name': f"Looted Item #{random.randint(1, 100)}",
-                    'type': 'material',
-                    'rarity': 'common'
-                }
-                self.inventory.append(loot)
+        """Resolve a lightweight NPC combat and generate procedural loot on victory."""
+        enemy_types = ["spirit beast", "rogue cultivator", "demonic beast", "rival"]
+        enemy = random.choice(enemy_types)
+        victory = random.random() < min(0.85, 0.45 + self.talent / 200.0)
+
+        result['events'].append({
+            'type': 'npc_combat',
+            'message': f"{self.name} fought a {enemy}. {'Victory.' if victory else 'Forced to retreat.'}",
+            'data': {'enemy': enemy, 'victory': victory, 'character_id': self.id},
+        })
+
+        if victory and random.random() < 0.35:
+            loot = ProceduralItemFactory.create_random_item(
+                stage=self.cultivation.stage,
+                luck=self.luck,
+                item_type=ItemType.MATERIAL if random.random() < 0.65 else None,
+            )
+            if self.inventory.add_item(loot):
                 result['events'].append({
                     'type': 'item_looted',
-                    'message': f"{self.name} looted: {loot['name']}",
+                    'message': f"{self.name} looted {loot.name}.",
+                    'data': {'item': loot.to_dict(), 'character_id': self.id},
                 })
-        else:
-            # Fight specific threat
-            result['events'].append({
-                'type': 'npc_combat',
-                'message': f"{self.name} engaged in combat with known threat",
-            })
-        
+
         return result
-    
+
     def _execute_flee(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
         """Execute flee action."""
         result['events'].append({
@@ -421,5 +415,6 @@ class NPC(Character):
             'current_action': self.current_action.value if self.current_action else None,
             'known_threats': self.known_threats,
             'known_allies': self.known_allies,
+            'inventory': self.inventory.to_list(),
         })
         return data

@@ -1,241 +1,164 @@
 """
 Cultivation System for Heavenly Flow.
-Based on GDD.md sections 6.2-6.5 (Cultivation mechanics)
-Handles breakthroughs, cultivation speeds, and stage progression.
+Handles cultivation speed and manual breakthroughs.
 """
 
-import logging
-from typing import Dict, Any, List, Optional, TYPE_CHECKING
+from __future__ import annotations
 
-from core.config import CULTIVATION_STAGES, CULTIVATION_SUBLLEVELS
+import random
+from typing import Any, Dict, TYPE_CHECKING
 
+from core.config import CULTIVATION_STAGES, CULTIVATION_SUBLEVELS
 
 if TYPE_CHECKING:
-    from ..characters.character import Character
-
-
-logger = logging.getLogger(__name__)
+    from characters.character import Character
 
 
 class CultivationSystem:
-    """
-    Manages cultivation mechanics for all characters.
-    Based on GDD 6.2-6.5.
-    
-    Features:
-    - Stage and sublevel progression
-    - Breakthrough mechanics with success/failure
-    - Cultivation speed calculation
-    - Path-specific bonuses
-    """
-    
+    """Single source of truth for breakthrough resolution."""
+
     def __init__(self):
-        # Cultivation path bonuses (GDD 6.5)
         self.path_bonuses = {
-            'Sword': {'attack': 1.2, 'defense': 0.9, 'speed': 1.0},
-            'Body': {'attack': 1.0, 'defense': 1.3, 'speed': 0.9},
-            'Soul': {'attack': 1.1, 'defense': 0.8, 'speed': 1.1},
+            "Sword": {"attack": 1.2, "defense": 0.9, "speed": 1.0},
+            "Body": {"attack": 1.0, "defense": 1.3, "speed": 0.9},
+            "Soul": {"attack": 1.1, "defense": 0.8, "speed": 1.1},
         }
-        
-        # Base progress required per sublevel (increases with stage)
         self.base_progress_per_sublevel = 100.0
-        
-        # Breakthrough base chances by stage
         self.breakthrough_chances = {
-            1: 0.95,  # Body Refinement - very high
-            2: 0.85,  # Qi Condensation
-            3: 0.70,  # Foundation Building
-            4: 0.55,  # Golden Core
-            5: 0.40,  # Soul Formation
+            1: 0.95,
+            2: 0.85,
+            3: 0.70,
+            4: 0.55,
+            5: 0.40,
         }
-    
-    def calculate_cultivation_speed(self, character: 'Character', 
-                                     qi_density: int = 5,
-                                     technique_multiplier: float = 1.0,
-                                     bonuses: float = 0.0,
-                                     penalties: float = 0.0) -> float:
-        """
-        Calculate cultivation speed for a character.
-        Based on GDD 6.4 formula.
-        
-        Formula:
-        Base × Talent × Technique × Qi Density × (1 + Bonuses - Penalties) × Path Modifier
-        
-        Returns progress gained per tick.
-        """
-        # Base progress rate
+
+    def calculate_cultivation_speed(
+        self,
+        character: "Character",
+        qi_density: int = 5,
+        technique_multiplier: float = 1.0,
+        bonuses: float = 0.0,
+        penalties: float = 0.0,
+    ) -> float:
         base_rate = 1.0
-        
-        # Talent modifier (1-100 talent → 0.5x to 2.0x)
         talent_modifier = 0.5 + (character.talent / 100.0) * 1.5
-        
-        # Qi density modifier (normalize around 5)
-        qi_modifier = qi_density / 5.0
-        
-        # Path modifier
-        path_mod = self.get_path_speed_bonus(character.cultivation.path)
-        
-        # Net modifier from bonuses/penalties
-        net_modifier = 1.0 + bonuses - penalties
-        
-        # Calculate final progress
-        progress = (base_rate * talent_modifier * technique_multiplier * 
-                   qi_modifier * path_mod * net_modifier)
-        
-        return progress
-    
+        qi_modifier = max(0.0, qi_density / 5.0)
+        path_modifier = self.get_path_speed_bonus(character.cultivation.path)
+        net_modifier = max(0.0, 1.0 + bonuses - penalties)
+        return base_rate * talent_modifier * technique_multiplier * qi_modifier * path_modifier * net_modifier
+
     def get_path_speed_bonus(self, path: str) -> float:
-        """Get cultivation speed bonus for a path."""
-        if path in self.path_bonuses:
-            return self.path_bonuses[path].get('speed', 1.0)
-        return 1.0
-    
-    def attempt_breakthrough(self, character: 'Character', 
-                            use_items: bool = False,
-                            items_bonus: float = 0.0) -> tuple[bool, str]:
-        """
-        Attempt a breakthrough for a character.
-        Based on GDD 6.3.
-        
-        Returns (success, message).
-        """
+        return self.path_bonuses.get(path, {}).get("speed", 1.0)
+
+    def get_breakthrough_chance(
+        self,
+        character: "Character",
+        items_bonus: float = 0.0,
+    ) -> float:
+        """Return the final success probability for the next manual breakthrough."""
+        if not character.cultivation.can_breakthrough():
+            return 0.0
+
+        stage = character.cultivation.stage
+        base_chance = self.breakthrough_chances.get(stage, 0.30)
+
+        # Advancing within a realm is intentionally easier than crossing into a new realm.
+        if character.cultivation.sublevel < CULTIVATION_SUBLEVELS:
+            base_chance = min(0.98, base_chance + 0.08)
+
+        talent_bonus = (character.talent / 100.0) * 0.15
+        character_bonus = float(getattr(character, "breakthrough_chance_bonus", 0.0))
+        return max(0.05, min(0.95, base_chance + talent_bonus + items_bonus + character_bonus))
+
+    def attempt_breakthrough(
+        self,
+        character: "Character",
+        use_items: bool = False,
+        items_bonus: float = 0.0,
+    ) -> tuple[bool, str]:
         if not character.is_alive:
             return False, "Cannot breakthrough: character is dead"
-        
         if not character.cultivation.can_breakthrough():
             return False, "Not ready for breakthrough"
-        
-        # Get base chance for current stage
-        stage = character.cultivation.stage
-        base_chance = self.breakthrough_chances.get(stage, 0.3)
-        
-        # Talent bonus (higher talent = better chance)
-        talent_bonus = (character.talent / 100.0) * 0.15  # Up to +15%
-        
-        # Items bonus (pill, formations, etc.)
+
         item_bonus = items_bonus if use_items else 0.0
-        
-        # Calculate total chance
-        total_chance = min(0.95, base_chance + talent_bonus + item_bonus)
-        
-        # Roll for success
-        import random
+        total_chance = self.get_breakthrough_chance(character, item_bonus)
         roll = random.random()
-        
+
         if roll < total_chance:
-            # Success!
             return self._apply_successful_breakthrough(character)
-        else:
-            # Failure - apply consequences
-            return self._apply_failed_breakthrough(character, roll)
-    
-    def _apply_successful_breakthrough(self, character: 'Character') -> tuple[bool, str]:
-        """Apply successful breakthrough."""
+        return self._apply_failed_breakthrough(character, roll, total_chance)
+
+    def _apply_successful_breakthrough(self, character: "Character") -> tuple[bool, str]:
         cult = character.cultivation
-        
-        if cult.sublevel < CULTIVATION_SUBLLEVELS:
-            # Progress to next sublevel
+
+        if cult.sublevel < CULTIVATION_SUBLEVELS:
             cult.sublevel += 1
             cult.progress = 0.0
-            stage_name = cult.get_stage_name()
-            return True, f"Breakthrough successful! Reached {stage_name} Level {cult.sublevel}"
-        
-        elif cult.stage < len(CULTIVATION_STAGES):
-            # Major breakthrough to next stage
+            return True, f"Breakthrough successful! Reached {cult.get_stage_name()} Level {cult.sublevel}."
+
+        if cult.stage < len(CULTIVATION_STAGES):
             old_stage = cult.get_stage_name()
             cult.stage += 1
             cult.sublevel = 1
             cult.progress = 0.0
-            new_stage = cult.get_stage_name()
-            
-            # Heal on major breakthrough
             character.heal(character.max_hp)
-            
-            return True, f"Major Breakthrough! Advanced from {old_stage} to {new_stage}!"
-        
-        else:
-            return False, "Already at maximum cultivation realm"
-    
-    def _apply_failed_breakthrough(self, character: 'Character', 
-                                   roll: float) -> tuple[bool, str]:
-        """
-        Apply failed breakthrough consequences.
-        Based on GDD 6.3:
-        - Light failure: lose progress
-        - Heavy failure: lose sublevel
-        - Critical failure: damage foundation (rare)
-        """
+            return True, f"Major Breakthrough! Advanced from {old_stage} to {cult.get_stage_name()}!"
+
+        return False, "Already at maximum cultivation realm"
+
+    def _apply_failed_breakthrough(
+        self,
+        character: "Character",
+        roll: float,
+        total_chance: float,
+    ) -> tuple[bool, str]:
         cult = character.cultivation
-        fail_margin = roll - self.breakthrough_chances.get(cult.stage, 0.3)
-        
-        if fail_margin > 0.5:
-            # Critical failure (very rare)
-            # Damage foundation - reduce max progress temporarily
-            cult.progress = max(0, cult.progress - 30)
-            character.take_damage(character.max_hp * 0.3)
-            return False, f"Critical failure! Lost 30% progress and took heavy damage!"
-        
-        elif fail_margin > 0.2:
-            # Heavy failure
+        fail_margin = roll - total_chance
+
+        if fail_margin > 0.45:
+            cult.add_progress(-30.0)
+            character.take_damage(character.max_hp * 0.30)
+            return False, "Critical failure! Lost 30% progress and suffered heavy meridian damage."
+
+        if fail_margin > 0.18:
             if cult.sublevel > 1:
                 cult.sublevel -= 1
-                cult.progress = 50.0  # Halfway through previous sublevel
-                return False, f"Heavy failure! Dropped to sublevel {cult.sublevel}"
-            else:
-                cult.progress = max(0, cult.progress - 40)
-                return False, f"Heavy failure! Lost 40% progress"
-        
-        else:
-            # Light failure
-            cult.progress = max(0, cult.progress - 15)
-            return False, f"Breakthrough failed. Lost 15% progress. Try again when ready."
-    
-    def can_reach_next_stage(self, character: 'Character') -> bool:
-        """Check if character can potentially reach next stage."""
+                cult.progress = 50.0
+                return False, f"Heavy failure! Cultivation fell back to {cult.get_stage_name()} Level {cult.sublevel}."
+            cult.add_progress(-40.0)
+            return False, "Heavy failure! Lost 40% progress."
+
+        cult.add_progress(-15.0)
+        return False, "Breakthrough failed. Lost 15% progress."
+
+    def can_reach_next_stage(self, character: "Character") -> bool:
         return character.cultivation.stage < len(CULTIVATION_STAGES)
-    
-    def get_requirements_for_next(self, character: 'Character') -> Dict[str, Any]:
-        """Get requirements for next breakthrough."""
+
+    def get_requirements_for_next(self, character: "Character") -> Dict[str, Any]:
         cult = character.cultivation
-        
-        if cult.sublevel < CULTIVATION_SUBLLEVELS:
-            return {
-                'type': 'sublevel',
-                'progress_needed': 100.0 - cult.progress,
-                'requirements': ['Reach 100% progress']
-            }
-        elif cult.stage < len(CULTIVATION_STAGES):
-            return {
-                'type': 'stage',
-                'progress_needed': 100.0 - cult.progress,
-                'requirements': [
-                    'Reach 100% progress',
-                    'Be at sublevel 9',
-                    'Have sufficient resources (optional but recommended)'
-                ],
-                'success_chance': self.breakthrough_chances.get(cult.stage + 1, 0.3)
-            }
-        else:
-            return {
-                'type': 'maxed',
-                'message': 'Maximum cultivation reached'
-            }
-    
-    def estimate_time_to_breakthrough(self, character: 'Character',
-                                       qi_density: int = 5) -> int:
-        """
-        Estimate ticks needed for breakthrough.
-        Returns approximate number of ticks.
-        """
+        if cult.is_maximum_realm:
+            return {"type": "maxed", "message": "Maximum cultivation reached"}
+
+        major = cult.sublevel >= CULTIVATION_SUBLEVELS
+        return {
+            "type": "stage" if major else "sublevel",
+            "progress_needed": max(0.0, 100.0 - cult.progress),
+            "requirements": [
+                "Reach 100% progress",
+                *( ["Prepare a breakthrough resource if available"] if major else [] ),
+            ],
+            "next": cult.get_next_stage_name(),
+            "success_chance": self.get_breakthrough_chance(character),
+        }
+
+    def estimate_time_to_breakthrough(self, character: "Character", qi_density: int = 5) -> int:
         if not character.is_alive:
             return -1
-        
         progress_needed = 100.0 - character.cultivation.progress
         if progress_needed <= 0:
             return 0
-        
         speed = self.calculate_cultivation_speed(character, qi_density=qi_density)
         if speed <= 0:
-            return float('inf')
-        
+            return float("inf")
         return int(progress_needed / speed) + 1

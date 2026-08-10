@@ -59,24 +59,33 @@ class TimeSystem:
         return self._speed == TimeSpeed.PAUSED
     
     def set_speed(self, speed: TimeSpeed) -> None:
-        """Set time speed."""
+        """Set time speed without accumulating real time spent while paused."""
+        previous_speed = self._speed
         self._speed = speed
-        if speed != TimeSpeed.PAUSED and not self._is_running:
-            self._is_running = True
+
+        if speed == TimeSpeed.PAUSED:
+            # Freeze the real-time reference at the moment of pausing.
             self._last_real_time = time.time()
-    
+            return
+
+        if not self._is_running:
+            self._is_running = True
+
+        # Resuming from pause must reset the clock or the next update would
+        # incorrectly convert the entire paused duration into game ticks.
+        if previous_speed == TimeSpeed.PAUSED:
+            self._last_real_time = time.time()
+
     def pause(self) -> None:
-        """Pause the simulation."""
-        self._speed = TimeSpeed.PAUSED
-    
+        """Pause the simulation immediately."""
+        self.set_speed(TimeSpeed.PAUSED)
+
     def resume(self, speed: TimeSpeed = TimeSpeed.X1) -> None:
-        """Resume simulation at given speed."""
+        """Resume simulation at the requested speed."""
         if speed == TimeSpeed.PAUSED:
             speed = TimeSpeed.X1
-        self._speed = speed
-        self._is_running = True
-        self._last_real_time = time.time()
-    
+        self.set_speed(speed)
+
     def register_tick_callback(self, callback: Callable[[int], None]) -> None:
         """Register a function to be called on each tick."""
         self._tick_callbacks.append(callback)
