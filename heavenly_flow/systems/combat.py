@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 import random
 import math
 
-from ..core.config import Config
-from ..utils.random_gen import RandomGen
+from core.config import Config
+from utils.random_gen import RandomGen
 
 
 class CombatAction(Enum):

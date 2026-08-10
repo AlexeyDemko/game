@@ -8,8 +8,8 @@ from typing import Dict, List, Optional, Tuple, Set
 from dataclasses import dataclass, field
 import random
 
-from ..core.config import Config
-from ..utils.random_gen import RandomGen
+from core.config import Config
+from utils.random_gen import RandomGen
 
 
 class ConflictType(Enum):

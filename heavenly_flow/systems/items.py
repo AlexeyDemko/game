@@ -16,19 +16,19 @@ class ItemRarity(Enum):
     RARE = "Rare"
     EPIC = "Epic"
     LEGENDARY = "Legendary"
-    
+
     @property
     def color(self) -> str:
         """Get color code for rarity."""
         colors = {
-            ItemRarity.COMMON: "#808080",      # Gray
-            ItemRarity.UNCOMMON: "#00FF00",    # Green
-            ItemRarity.RARE: "#0080FF",        # Blue
-            ItemRarity.EPIC: "#A020F0",        # Purple
-            ItemRarity.LEGENDARY: "#FFD700",   # Gold
+            ItemRarity.COMMON: "#808080",  # Gray
+            ItemRarity.UNCOMMON: "#00FF00",  # Green
+            ItemRarity.RARE: "#0080FF",  # Blue
+            ItemRarity.EPIC: "#A020F0",  # Purple
+            ItemRarity.LEGENDARY: "#FFD700",  # Gold
         }
         return colors.get(self, "#FFFFFF")
-    
+
     @property
     def weight(self) -> int:
         """Get drop weight for gacha."""
@@ -64,10 +64,10 @@ class Item:
     effect_value: float = 0.0
     effect_description: str = ""
     stage_requirement: int = 0  # Minimum cultivation stage to use
-    
+
     def __str__(self) -> str:
         return f"[{self.rarity.value}] {self.name}"
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary for serialization."""
         return {
@@ -111,7 +111,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
         effect_description="+2.0% cultivation progress",
         stage_requirement=3,
     ),
-    
+
     # Breakthrough Pills
     "qi_breakthrough_pill": Item(
         name="Qi Breakthrough Pill",
@@ -140,7 +140,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
         effect_description="+30% breakthrough success chance",
         stage_requirement=3,
     ),
-    
+
     # Techniques
     "basic_meditation_technique": Item(
         name="Basic Meditation Technique",
@@ -169,7 +169,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
         effect_description="+0.5 base cultivation rate, +10% rebirth bonus",
         stage_requirement=3,
     ),
-    
+
     # Artifacts
     "spirit_stone": Item(
         name="Spirit Stone",
@@ -198,7 +198,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
         effect_description="+25% luck, reveals hidden opportunities",
         stage_requirement=3,
     ),
-    
+
     # Materials
     "spirit_herb": Item(
         name="Spirit Herb",
@@ -223,60 +223,148 @@ ITEMS_DATABASE: Dict[str, Item] = {
 
 class Inventory:
     """Player/NPC inventory management."""
-    
+
     def __init__(self, max_slots: int = 20):
         self.items: List[Item] = []
         self.max_slots = max_slots
-    
+
+    def __len__(self):
+        return len(self.items)
+
+    def __iter__(self):
+        return iter(self.items)
+
+    def __contains__(self, item_name):
+        return any(item.name == item_name for item in self.items)
+
+    def __getitem__(self, index):
+        return self.items[index]
+
+    def get_summary(self) -> list[str]:
+
+        return [
+            f"{item.name} ({item.rarity.value})"
+            for item in self.items
+        ]
     def add_item(self, item: Item) -> bool:
         """Add item to inventory. Returns False if full."""
         if len(self.items) >= self.max_slots:
             return False
         self.items.append(item)
         return True
-    
+
     def remove_item(self, item_name: str) -> Optional[Item]:
         """Remove item by name. Returns the item or None."""
         for i, item in enumerate(self.items):
             if item.name == item_name:
                 return self.items.pop(i)
         return None
-    
+
     def has_item(self, item_name: str) -> bool:
         """Check if inventory has item by name."""
         return any(item.name == item_name for item in self.items)
-    
+
     def get_items_by_type(self, item_type: ItemType) -> List[Item]:
         """Get all items of a specific type."""
         return [item for item in self.items if item.item_type == item_type]
-    
+
     def get_items_by_rarity(self, rarity: ItemRarity) -> List[Item]:
         """Get all items of a specific rarity."""
         return [item for item in self.items if item.rarity == rarity]
-    
+
     def count(self) -> int:
         """Get total item count."""
         return len(self.items)
-    
+
     def is_full(self) -> bool:
         """Check if inventory is full."""
         return len(self.items) >= self.max_slots
-    
+
     def clear(self):
         """Clear all items."""
         self.items.clear()
-    
+
+    def get_breakthrough_bonus(self) -> float:
+        """
+        Sum all breakthrough pill bonuses currently in inventory.
+        """
+        bonus = 0.0
+
+        for item in self.items:
+            if item.item_type == ItemType.BREAKTHROUGH_PILL:
+                bonus += item.effect_value
+
+        return bonus
+
+    def consume_first_breakthrough_item(self) -> bool:
+        """
+        Consume first breakthrough pill found.
+        """
+        for idx, item in enumerate(self.items):
+            if item.item_type == ItemType.BREAKTHROUGH_PILL:
+                self.items.pop(idx)
+                return True
+
+        return False
+
+    def get_item_names(self) -> list[str]:
+        return [item.name for item in self.items]
+
     def to_list(self) -> List[Dict]:
         """Convert inventory to list of dictionaries."""
         return [item.to_dict() for item in self.items]
 
 
+class ProceduralItemFactory:
+    PREFIXES = [
+        "Ancient",
+        "Heavenly",
+        "Demonic",
+        "Spirit",
+        "Void",
+        "Dragon",
+        "Phoenix",
+        "Celestial"
+    ]
+
+    BASE_TYPES = [
+        ("Sword", ItemType.WEAPON),
+        ("Pill", ItemType.CULTIVATION_PILL),
+        ("Manual", ItemType.TECHNIQUE),
+        ("Artifact", ItemType.ARTIFACT),
+        ("Crystal", ItemType.MATERIAL),
+    ]
+
+    SUFFIXES = [
+        "of Thunder",
+        "of Frost",
+        "of Rebirth",
+        "of Dragons",
+        "of Heavenly Fate",
+        "of Blood",
+        "of the Void",
+    ]
+
+    def create_random_item(
+            min_rarity: ItemRarity = ItemRarity.COMMON
+    ) -> Item:
+
+        for _ in range(20):
+
+            item = ProceduralItemFactory.create_random_item()
+
+            if item.rarity.weight <= min_rarity.weight:
+                return item
+
+        return ProceduralItemFactory.create_random_item()
+
+
 class GachaSystem:
     """Heavenly Eye gacha system for obtaining items."""
-    
+
     def __init__(self):
         self._build_pool()
-    
+
     def _build_pool(self):
         """Build weighted item pool for gacha."""
         self._pool: List[Item] = []
@@ -284,7 +372,7 @@ class GachaSystem:
             # Add item multiple times based on rarity weight
             for _ in range(item.rarity.weight):
                 self._pool.append(item)
-    
+
     def pull(self, count: int = 1) -> List[Item]:
         """Pull items from gacha. Returns list of obtained items."""
         results = []
@@ -293,7 +381,7 @@ class GachaSystem:
                 item = random.choice(self._pool)
                 results.append(item)
         return results
-    
+
     def pull_with_guarantee(self, pity_counter: int, guarantee_threshold: int = 10) -> tuple[List[Item], int]:
         """
         Pull with pity system.
@@ -302,17 +390,17 @@ class GachaSystem:
         """
         items = []
         pity_counter += 1
-        
+
         if pity_counter >= guarantee_threshold:
             # Guaranteed Rare or better
-            rare_items = [item for item in self._pool 
-                         if item.rarity in [ItemRarity.RARE, ItemRarity.EPIC, ItemRarity.LEGENDARY]]
+            rare_items = [item for item in self._pool
+                          if item.rarity in [ItemRarity.RARE, ItemRarity.EPIC, ItemRarity.LEGENDARY]]
             if rare_items:
                 items.append(random.choice(rare_items))
             pity_counter = 0
         else:
             items = self.pull(1)
-        
+
         return items, pity_counter
 
 
@@ -323,7 +411,7 @@ def get_item_by_name(name: str) -> Optional[Item]:
 
 def create_random_item(min_rarity: ItemRarity = ItemRarity.COMMON) -> Item:
     """Create a random item with at least min_rarity."""
-    valid_items = [item for item in ITEMS_DATABASE.values() 
+    valid_items = [item for item in ITEMS_DATABASE.values()
                    if item.rarity.value >= min_rarity.value]
     if valid_items:
         return random.choice(valid_items)

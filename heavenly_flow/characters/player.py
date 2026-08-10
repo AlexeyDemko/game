@@ -7,7 +7,7 @@ import logging
 from typing import Optional, List, Dict, Any
 
 from .character import Character, CharacterType
-
+from systems.items import Inventory
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ class Player(Character):
         # Player-specific state
         self.tracked_npcs: List[int] = []  # IDs of NPCs being tracked (GDD 21.2: max 5)
         self.active_quests: List[Dict[str, Any]] = []
-        self.inventory: List[Dict[str, Any]] = []
+        self.inventory = Inventory(max_slots=50)
         self.techniques: List[Dict[str, Any]] = []
         
         # Meta-progression
@@ -80,23 +80,49 @@ class Player(Character):
         # For MVP, use the first technique
         # Full implementation would have active/inactive techniques
         return self.techniques[0].get('multiplier', 1.0)
-    
-    def add_item(self, item: Dict[str, Any]) -> None:
-        """Add item to inventory."""
-        self.inventory.append(item)
-        logger.info(f"{self.name} obtained: {item.get('name', 'Unknown')}")
-    
+
+    def add_item(self, item) -> None:
+        """
+        Supports both old dict items and new Item objects.
+        """
+
+        from systems.items import Item
+        from systems.items import ItemType
+        from systems.items import ItemRarity
+
+        if isinstance(item, Item):
+            self.inventory.add_item(item)
+
+            logger.info(
+                f"{self.name} obtained: {item.name}"
+            )
+
+            return
+
+        if isinstance(item, dict):
+            converted_item = Item(
+                name=item.get("name", "Unknown Item"),
+                item_type=ItemType.MISC,
+                rarity=ItemRarity.COMMON,
+                description=item.get("description", ""),
+                effect_value=0.0,
+                effect_description=""
+            )
+
+            self.inventory.add_item(converted_item)
+
+            logger.info(
+                f"{self.name} obtained: {converted_item.name}"
+            )
+
     def remove_item(self, item_name: str) -> bool:
-        """Remove item from inventory by name."""
-        for i, item in enumerate(self.inventory):
-            if item.get('name') == item_name:
-                self.inventory.pop(i)
-                return True
-        return False
-    
+
+        removed = self.inventory.remove_item(item_name)
+
+        return removed is not None
+
     def has_item(self, item_name: str) -> bool:
-        """Check if player has an item."""
-        return any(item.get('name') == item_name for item in self.inventory)
+        return self.inventory.has_item(item_name)
     
     def use_item(self, item_name: str) -> Optional[Dict[str, Any]]:
         """
@@ -133,45 +159,31 @@ class Player(Character):
             logger.info(f"{self.name} prepared to use {item_name} for breakthrough")
         
         return item
-    
-    def attempt_breakthrough(self, use_items: bool = True) -> tuple[bool, str]:
-        """
-        Attempt cultivation breakthrough.
-        Can use items to boost success chance.
-        Based on GDD 6.3.
-        """
-        if not self.cultivation.can_breakthrough():
-            return False, "Not ready for breakthrough. Need 100% progress and max sublevel."
-        
-        # Check for breakthrough assistance items
-        breakthrough_bonus = 0.0
+
+    def attempt_breakthrough(
+            self,
+            cultivation_system=None,
+            use_items: bool = True
+    ):
+
+        if cultivation_system is None:
+            return False, "Cultivation system not provided"
+
+        item_bonus = 0.0
+
         if use_items:
-            # Look for pills that help with breakthroughs
-            for item in self.inventory:
-                if item.get('type') == 'breakthrough':
-                    breakthrough_bonus += item.get('success_bonus', 0.1)
-        
-        # For MVP, simple success check
-        # Full implementation would have complex chance calculation
-        import random
-        base_chance = 0.7  # 70% base chance
-        talent_bonus = (self.talent / 100.0) * 0.2  # Up to +20% from talent
-        total_chance = min(0.95, base_chance + talent_bonus + breakthrough_bonus)
-        
-        if random.random() < total_chance:
-            success, message = self.cultivation.attempt_breakthrough()
-            if success:
-                # Remove used breakthrough items
-                if use_items and breakthrough_bonus > 0:
-                    for item in self.inventory[:]:
-                        if item.get('type') == 'breakthrough':
-                            self.inventory.remove(item)
-                            break
-            return success, message
-        else:
-            # Failed breakthrough
-            self.cultivation.progress = max(0, self.cultivation.progress - 20)
-            return False, f"Breakthrough failed! Lost 20% progress. Try again when ready."
+            item_bonus = self.inventory.get_breakthrough_bonus()
+
+        success, message = cultivation_system.attempt_breakthrough(
+            self,
+            use_items=use_items,
+            items_bonus=item_bonus
+        )
+
+        if success and item_bonus > 0:
+            self.inventory.consume_first_breakthrough_item()
+
+        return success, message
     
     def cultivate_tick(self, qi_density: int = 5) -> float:
         """
