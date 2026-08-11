@@ -264,6 +264,8 @@ class WorldGenerator:
             "Feng Xiao", "Guo Feng", "He Ling", "Jiang Yun", "Kong Ming"
         ]
         
+        generated_names = self.rng.sample(npc_names, min(num_npcs, len(npc_names)))
+
         for i in range(num_npcs):
             # Pick a random region
             region = self.rng.choice(regions)
@@ -279,14 +281,20 @@ class WorldGenerator:
             
             npc = NPC(
                 id=i + 1,
-                name=self.rng.choice(npc_names),
+                name=generated_names[i % len(generated_names)],
                 region_id=region.id,
                 sect_id=sect_id,
                 talent=talent,
+                luck=max(10, min(90, int(self.rng.gauss(50, 18)))),
             )
             
             npcs.append(npc)
         
+        # GDD 8.5: a few NPCs have unusually high narrative potential. The
+        # player does not automatically know who they are.
+        for npc in self.rng.sample(npcs, min(3, len(npcs))):
+            npc.is_fated = True
+
         logger.info(f"Generated {len(npcs)} NPCs")
         return npcs
     
@@ -386,6 +394,7 @@ class World:
                 'region_qi_density': region_qi,
                 'region_names': {region.id: region.name for region in self.regions},
                 'region_danger': {region.id: region.danger_level for region in self.regions},
+                'region_connections': {region.id: list(region.connections) for region in self.regions},
                 'regions': self.regions,
                 'sects': self.sects,
                 'cultivation_system': getattr(engine, 'cultivation_system', None) if engine else None,
@@ -399,7 +408,11 @@ class World:
                 results['events'].append({
                     'event_type': event.get('type', 'npc_action'),
                     'message': event.get('message', ''),
-                    'data': event.get('data', {})
+                    'data': {
+                        **event.get('data', {}),
+                        'character_id': npc.id,
+                        'character_name': npc.name,
+                    }
                 })
         
         return results

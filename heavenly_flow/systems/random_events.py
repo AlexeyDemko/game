@@ -224,14 +224,14 @@ class RandomEventsGenerator:
 
         if event_type == EventType.CULTIVATION:
             if random.random() < 0.82:
-                delta = round(random.uniform(6.0, 16.0) * (0.8 + talent * 0.4), 1)
+                delta = round(random.uniform(3.0, 7.0) * (0.85 + talent * 0.30), 1)
                 return GameEvent(
                     event_type, "Sudden Insight",
                     f"While meditating in {region}, you understood {random.choice(self.INSIGHTS)}. Cultivation surged by {delta}%.",
                     character_name, EventImportance.IMPORTANT, current_tick,
                     {**common_data, "progress_delta": delta},
                 )
-            delta = -round(random.uniform(5.0, 12.0), 1)
+            delta = -round(random.uniform(2.5, 6.0), 1)
             return GameEvent(
                 EventType.MISFORTUNE, "Qi Deviation",
                 f"A hidden imbalance erupted during meditation. Your circulation destabilized and cultivation fell by {abs(delta)}%.",
@@ -241,7 +241,7 @@ class RandomEventsGenerator:
 
         if event_type == EventType.MISFORTUNE:
             choices = ["poisonous miasma", "a ruptured ley line", "a backlash of hostile spiritual intent"]
-            progress_loss = -round(random.uniform(4.0, 13.0), 1)
+            progress_loss = -round(random.uniform(2.0, 7.0), 1)
             hp_loss = -round(random.uniform(3.0, 12.0), 1)
             return GameEvent(
                 event_type, "Unstable Spiritual Current",
@@ -275,18 +275,25 @@ class RandomEventsGenerator:
             )
 
         if event_type == EventType.SOCIAL:
-            other = random.choice(self.NAMES)
+            nearby = list(context.get("nearby_npcs") or [])
+            other_info = random.choice(nearby) if nearby else None
+            other = other_info.get("name") if other_info else random.choice(self.NAMES)
             situations = [
                 "shared a warning about a dangerous road",
                 "offered a fragment of local knowledge",
                 "challenged your interpretation of a cultivation principle",
                 "asked for help identifying an old inscription",
             ]
+            social_data = {**common_data, "other_name": other}
+            if other_info and other_info.get("id") is not None:
+                social_data["other_character_id"] = other_info["id"]
+                social_data["other_stage"] = other_info.get("stage")
+                social_data["other_sublevel"] = other_info.get("sublevel")
             return GameEvent(
                 event_type, "A Meaningful Encounter",
                 f"You met {other} in {region}. The cultivator {random.choice(situations)}.",
                 character_name, EventImportance.NORMAL, current_tick,
-                {**common_data, "other_name": other},
+                social_data,
             )
 
         if event_type == EventType.SECT:
@@ -305,7 +312,7 @@ class RandomEventsGenerator:
                 min_rarity=ItemRarity.RARE,
             )
             ancestor = random.choice(["Immortal Void", "Sage of Nine Rivers", "the Ashen Sword Monarch", "Lady Starweaver"])
-            delta = round(random.uniform(8.0, 20.0), 1)
+            delta = round(random.uniform(4.0, 9.0), 1)
             return GameEvent(
                 event_type, "Fragment of an Ancient Legacy",
                 f"A damaged inheritance left by {ancestor} resonated with you. It revealed {item.name} and sharpened your understanding.",
@@ -327,7 +334,7 @@ class RandomEventsGenerator:
                     character_name, EventImportance.IMPORTANT, current_tick,
                     {**common_data, "reward_item": item.to_dict()},
                 )
-            delta = round(random.uniform(7.0, 18.0), 1)
+            delta = round(random.uniform(3.0, 8.0), 1)
             return GameEvent(
                 event_type, "Qi Anomaly",
                 f"You discovered {anomaly} in {region} and used it to refine your cultivation by {delta}%.",

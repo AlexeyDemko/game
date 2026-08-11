@@ -8,7 +8,7 @@ from __future__ import annotations
 import random
 from typing import Any, Dict, TYPE_CHECKING
 
-from core.config import CULTIVATION_STAGES, CULTIVATION_SUBLEVELS
+from core.config import BASE_CULTIVATION_PROGRESS_PER_TICK, CULTIVATION_STAGES, CULTIVATION_SUBLEVELS
 
 if TYPE_CHECKING:
     from characters.character import Character
@@ -40,12 +40,26 @@ class CultivationSystem:
         bonuses: float = 0.0,
         penalties: float = 0.0,
     ) -> float:
-        base_rate = 1.0
-        talent_modifier = 0.5 + (character.talent / 100.0) * 1.5
-        qi_modifier = max(0.0, qi_density / 5.0)
+        talent_modifier = character.cultivation_speed_multiplier
+        qi_modifier = max(0.45, 0.72 + 0.056 * qi_density)
         path_modifier = self.get_path_speed_bonus(character.cultivation.path)
+        realm_modifier = 1.0 / (
+            1.0
+            + (character.cultivation.stage - 1) * 0.32
+            + (character.cultivation.sublevel - 1) * 0.035
+        )
+        flow_modifier = float(getattr(character, "cultivation_flow", 1.0))
         net_modifier = max(0.0, 1.0 + bonuses - penalties)
-        return base_rate * talent_modifier * technique_multiplier * qi_modifier * path_modifier * net_modifier
+        return (
+            BASE_CULTIVATION_PROGRESS_PER_TICK
+            * talent_modifier
+            * technique_multiplier
+            * qi_modifier
+            * path_modifier
+            * realm_modifier
+            * flow_modifier
+            * net_modifier
+        )
 
     def get_path_speed_bonus(self, path: str) -> float:
         return self.path_bonuses.get(path, {}).get("speed", 1.0)

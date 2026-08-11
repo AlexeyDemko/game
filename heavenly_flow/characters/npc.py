@@ -83,15 +83,28 @@ class NPC(Character):
             else:
                 return AIAction.HIDE
         
-        # Check development opportunities
-        if self.can_cultivate_effectively(world_state):
-            return AIAction.CULTIVATE
-        
-        # Check goals
+        # Goals and personality must compete with cultivation. The old ordering
+        # made every NPC cultivate forever whenever local Qi was merely adequate,
+        # so nobody travelled and the world map looked frozen.
         goal_action = self._evaluate_goals(world_state)
-        if goal_action:
-            return goal_action
-        
+        if goal_action and goal_action != AIAction.CULTIVATE:
+            if random.random() < 0.55:
+                return goal_action
+
+        if PersonalityTrait.CURIOUS in self.personality_traits and random.random() < 0.22:
+            return AIAction.EXPLORE
+
+        if self.can_cultivate_effectively(world_state):
+            cultivate_chance = 0.72
+            if PersonalityTrait.AMBITIOUS in self.personality_traits:
+                cultivate_chance += 0.10
+            if PersonalityTrait.LAZY in self.personality_traits:
+                cultivate_chance -= 0.30
+            if PersonalityTrait.CURIOUS in self.personality_traits:
+                cultivate_chance -= 0.12
+            if random.random() < max(0.20, min(0.92, cultivate_chance)):
+                return AIAction.CULTIVATE
+
         # Check relationships
         if self._needs_ally():
             return AIAction.SEEK_ALLY
@@ -281,8 +294,28 @@ class NPC(Character):
         return result
 
     def _execute_explore(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Explore; journal only real discoveries/events, not routine wandering."""
-        if random.random() >= 0.22:
+        """Explore, sometimes travelling to a connected region and sometimes discovering something."""
+        old_region = self.region_id
+        connections = world_state.get('region_connections', {}).get(self.region_id, [])
+        if connections and random.random() < 0.34:
+            self.region_id = random.choice(connections)
+            # Movement belongs in the NPC's own timeline. It is useful biography,
+            # but it should never flood the player's main chronicle.
+            result['events'].append({
+                'type': 'npc_travel',
+                'message': (
+                    f"{self.name} travelled from "
+                    f"{world_state.get('region_names', {}).get(old_region, f'Region {old_region}')} to "
+                    f"{world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}')}."
+                ),
+                'data': {
+                    'character_id': self.id,
+                    'from_region_id': old_region,
+                    'region_id': self.region_id,
+                },
+            })
+
+        if random.random() >= 0.18:
             return result
 
         from systems.random_events import generate_random_event
@@ -354,21 +387,36 @@ class NPC(Character):
         return result
     
     def _execute_seek_mentor(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute seek mentor action."""
-        result['events'].append({
-            'type': 'npc_seek_mentor',
-            'message': f"{self.name} is seeking a mentor",
-        })
-        
+        """Seeking is routine; only an actual lead is worthy of the life timeline."""
+        if random.random() < 0.055:
+            clues = [
+                "heard that a reclusive elder had returned to the mountains",
+                "received the name of a wandering instructor from a merchant",
+                "found an old lecture note carrying an unfamiliar sword seal",
+                "learned of a cultivator accepting one final disciple",
+            ]
+            result['events'].append({
+                'type': 'npc_mentor_lead',
+                'message': f"{self.name} {random.choice(clues)}.",
+                'data': {'character_id': self.id},
+            })
         return result
     
     def _execute_join_sect(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute join sect action."""
-        result['events'].append({
-            'type': 'npc_join_sect',
-            'message': f"{self.name} seeks to join a sect",
-        })
-        
+        """Join a real generated sect; repeated unsuccessful attempts stay silent."""
+        if self.sect_id is not None:
+            return result
+
+        local = [sect for sect in world_state.get('sects', []) if sect.get('region_id') == self.region_id]
+        candidates = local or list(world_state.get('sects', []))
+        if candidates and random.random() < 0.18:
+            sect = random.choice(candidates)
+            self.sect_id = sect.get('id')
+            result['events'].append({
+                'type': 'npc_join_sect',
+                'message': f"{self.name} was accepted into {sect.get('name', 'a sect')}.",
+                'data': {'character_id': self.id, 'sect_id': self.sect_id},
+            })
         return result
     
     def tick(self, tick: int, world_state: Dict[str, Any]) -> Dict[str, Any]:

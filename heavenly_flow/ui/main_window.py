@@ -12,8 +12,6 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
-    QProgressBar,
-    QScrollArea,
     QSplitter,
     QTabWidget,
     QTextEdit,
@@ -23,7 +21,8 @@ from PySide6.QtWidgets import (
 
 from systems.items import ItemType
 from ui.styles import COLORS, FONTS, RADIUS, SPACING
-from ui.widgets import ActionButton, EventLog, InfoCard, TitleLabel
+from ui.widgets import ActionButton, CultivationBar, EventLog, InfoCard, TitleLabel
+from ui.world_map import WorldMapWidget
 
 
 class MainWindow(QMainWindow):
@@ -36,9 +35,13 @@ class MainWindow(QMainWindow):
         self.engine = engine
         self._displayed_events: set[int] = set()
         self._inventory_signature = None
+        self._characters_signature = None
+        self._selected_npc_id = None
+        self._selected_npc_log_signature = None
+        self._selected_region_id = None
 
         self.setWindowTitle("Heavenly Flow - 天道流转")
-        self.setMinimumSize(1200, 800)
+        self.setMinimumSize(1250, 820)
         self.setStyleSheet(f"QMainWindow {{ background-color: {COLORS['background_dark']}; }}")
 
         self._init_ui()
@@ -80,7 +83,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._create_sects_tab(), "⚔️ Sects")
         self.tabs.addTab(self._create_characters_tab(), "👥 Characters")
         self.tabs.addTab(self._create_inventory_tab(), "🎒 Inventory")
-        self.tabs.addTab(self._create_events_tab(), "📜 Events")
+        self.tabs.addTab(self._create_events_tab(), "📜 Chronicle")
         main_layout.addWidget(self.tabs, 1)
 
     def _create_time_panel(self) -> QFrame:
@@ -126,25 +129,42 @@ class MainWindow(QMainWindow):
     def _create_world_tab(self) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { border: none; }")
 
-        content = QWidget()
-        world_layout = QVBoxLayout(content)
         self.world_info = QLabel("World information will appear here...")
         self.world_info.setTextFormat(Qt.RichText)
         self.world_info.setWordWrap(True)
         self.world_info.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 14px;")
-        world_layout.addWidget(self.world_info)
+        layout.addWidget(self.world_info)
+
+        splitter = QSplitter(Qt.Horizontal)
+        self.world_map = WorldMapWidget()
+        self.world_map.regionSelected.connect(self._on_region_selected)
+        splitter.addWidget(self.world_map)
+
+        region_group = QGroupBox("Region Insight")
+        region_layout = QVBoxLayout(region_group)
+        self.region_detail = QTextEdit()
+        self.region_detail.setReadOnly(True)
+        self.region_detail.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: {COLORS['background_medium']};
+                color: {COLORS['text_secondary']};
+                border: 1px solid {COLORS['border']};
+                padding: {SPACING['sm']}px;
+            }}
+        """)
+        region_layout.addWidget(self.region_detail)
 
         self.regions_list = QListWidget()
         self._style_list(self.regions_list)
-        world_layout.addWidget(QLabel("<b>Regions:</b>"))
-        world_layout.addWidget(self.regions_list)
+        self.regions_list.itemClicked.connect(self._on_region_list_clicked)
+        region_layout.addWidget(QLabel("<b>Known Geography</b>"))
+        region_layout.addWidget(self.regions_list)
+        splitter.addWidget(region_group)
 
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
+        splitter.setStretchFactor(0, 4)
+        splitter.setStretchFactor(1, 2)
+        layout.addWidget(splitter, 1)
         return widget
 
     def _create_sects_tab(self) -> QWidget:
@@ -158,7 +178,6 @@ class MainWindow(QMainWindow):
     def _create_characters_tab(self) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        splitter = QSplitter(Qt.Vertical)
 
         player_panel = QGroupBox("👤 Player Character")
         player_layout = QVBoxLayout(player_panel)
@@ -168,21 +187,20 @@ class MainWindow(QMainWindow):
         self.player_info_label.setStyleSheet(f"color: {COLORS['text_primary']}; padding: {SPACING['sm']}px;")
         player_layout.addWidget(self.player_info_label)
 
-        self.player_progress_bar = QProgressBar()
-        self.player_progress_bar.setMaximum(100)
-        self.player_progress_bar.setValue(0)
-        self.player_progress_bar.setStyleSheet(f"""
-            QProgressBar {{
-                background-color: {COLORS['background_dark']};
-                border: 1px solid {COLORS['border']};
-                border-radius: {RADIUS['sm']}px;
-                text-align: center;
-                color: {COLORS['text_primary']};
-            }}
-            QProgressBar::chunk {{ background-color: {COLORS['accent_jade']}; }}
-        """)
-        player_layout.addWidget(QLabel("<b>Cultivation Progress:</b>"))
+        player_layout.addWidget(QLabel("<b>Cultivation — Inner Sea</b>"))
+        self.player_progress_bar = CultivationBar()
         player_layout.addWidget(self.player_progress_bar)
+
+        self.cultivation_flow_label = QLabel("Qi Flow: Steady")
+        self.cultivation_flow_label.setStyleSheet(
+            f"color:{COLORS['accent_jade']}; font-family:{FONTS['mono']}; font-size:12px;"
+        )
+        player_layout.addWidget(self.cultivation_flow_label)
+
+        milestones = QLabel("0% · Opening meridians     25% · Gathering Qi     50% · Refining     75% · Stabilizing     100% · Breakthrough")
+        milestones.setWordWrap(True)
+        milestones.setStyleSheet(f"color:{COLORS['text_muted']}; font-size:11px;")
+        player_layout.addWidget(milestones)
 
         actions_layout = QHBoxLayout()
         self.breakthrough_btn = ActionButton("✨ Breakthrough", color_type="success")
@@ -190,23 +208,54 @@ class MainWindow(QMainWindow):
         self.breakthrough_btn.setEnabled(False)
         actions_layout.addWidget(self.breakthrough_btn)
 
-        self.gacha_btn = ActionButton("🎰 Heavenly Eye x3", color_type="warning")
+        self.gacha_btn = ActionButton("👁 Heavenly Eye — Dormant", color_type="warning")
         self.gacha_btn.clicked.connect(self._on_gacha_clicked)
+        self.gacha_btn.setEnabled(False)
         actions_layout.addWidget(self.gacha_btn)
         player_layout.addLayout(actions_layout)
+        layout.addWidget(player_panel)
 
-        npcs_group = QGroupBox("🌟 World Characters")
+        npc_splitter = QSplitter(Qt.Horizontal)
+
+        npcs_group = QGroupBox("🌟 People You Have Met")
         npcs_layout = QVBoxLayout(npcs_group)
+        self.known_npc_hint = QLabel("The world is full of people, but their stories become visible only after your paths cross.")
+        self.known_npc_hint.setWordWrap(True)
+        self.known_npc_hint.setStyleSheet(f"color:{COLORS['text_muted']};")
+        npcs_layout.addWidget(self.known_npc_hint)
         self.characters_list = QListWidget()
         self._style_list(self.characters_list)
         self.characters_list.itemClicked.connect(self._on_character_clicked)
         npcs_layout.addWidget(self.characters_list)
+        npc_splitter.addWidget(npcs_group)
 
-        splitter.addWidget(player_panel)
-        splitter.addWidget(npcs_group)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
-        layout.addWidget(splitter)
+        fate_group = QGroupBox("📖 NPC Fate")
+        fate_layout = QVBoxLayout(fate_group)
+        self.npc_profile = QTextEdit()
+        self.npc_profile.setReadOnly(True)
+        self.npc_profile.setMaximumHeight(190)
+        self.npc_profile.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: {COLORS['background_medium']};
+                color: {COLORS['text_secondary']};
+                border: 1px solid {COLORS['border']};
+            }}
+        """)
+        fate_layout.addWidget(self.npc_profile)
+
+        self.track_npc_btn = ActionButton("⭐ Track This Fate", color_type="accent")
+        self.track_npc_btn.clicked.connect(self._on_track_npc_clicked)
+        self.track_npc_btn.setEnabled(False)
+        fate_layout.addWidget(self.track_npc_btn)
+
+        self.npc_event_log = EventLog()
+        self.npc_event_log.setPlaceholderText("Select an acquaintance to read their life chronicle.")
+        fate_layout.addWidget(self.npc_event_log)
+        npc_splitter.addWidget(fate_group)
+
+        npc_splitter.setStretchFactor(0, 2)
+        npc_splitter.setStretchFactor(1, 4)
+        layout.addWidget(npc_splitter, 1)
         return widget
 
     def _create_inventory_tab(self) -> QWidget:
@@ -248,8 +297,11 @@ class MainWindow(QMainWindow):
     def _create_events_tab(self) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
+        title = QLabel("<b>Player & World Chronicle</b> — NPC routine lives are intentionally kept in their personal Fate logs.")
+        title.setStyleSheet(f"color:{COLORS['text_secondary']};")
+        layout.addWidget(title)
         self.event_log = EventLog()
-        self.event_log.append("=== Event Log Initialized ===")
+        self.event_log.append("=== Main Chronicle Initialized ===")
         layout.addWidget(self.event_log)
         return widget
 
@@ -278,13 +330,35 @@ class MainWindow(QMainWindow):
     def _on_gacha_clicked(self) -> None:
         if not self.engine or not self.engine.player:
             return
-        self.engine.perform_gacha(count=3)
+        self.engine.perform_gacha(count=1)
         self._inventory_signature = None
         self._update_ui()
 
     def _on_character_clicked(self, item: QListWidgetItem) -> None:
-        if self.engine:
-            self.engine.add_event("ui", f"📖 Selected character: {item.text().splitlines()[0]}")
+        npc_id = item.data(Qt.UserRole)
+        if npc_id is None:
+            return
+        self._selected_npc_id = int(npc_id)
+        self._selected_npc_log_signature = None
+        self._update_selected_npc()
+
+    def _on_track_npc_clicked(self) -> None:
+        if not self.engine or self._selected_npc_id is None:
+            return
+        self.engine.toggle_track_npc(self._selected_npc_id)
+        self._characters_signature = None
+        self._update_selected_npc()
+
+    def _on_region_selected(self, region_id: int) -> None:
+        self._selected_region_id = int(region_id)
+        self._update_region_detail()
+
+    def _on_region_list_clicked(self, item: QListWidgetItem) -> None:
+        region_id = item.data(Qt.UserRole)
+        if region_id is not None:
+            self._on_region_selected(int(region_id))
+            self.world_map.selected_region_id = int(region_id)
+            self.world_map.update()
 
     def _on_inventory_selected(self) -> None:
         if not self.engine or not self.engine.player:
@@ -351,6 +425,7 @@ class MainWindow(QMainWindow):
 
         self._update_world_ui()
         self._update_player_ui()
+        self._refresh_known_npcs()
         self._refresh_inventory()
         self._display_new_events()
 
@@ -360,22 +435,64 @@ class MainWindow(QMainWindow):
 
         world = self.engine.world
         self.world_info.setText(
-            f"<b>{world.name}</b> ({world.era})<br>"
-            f"Regions: {len(world.regions)} | Sects: {len(world.sects)}<br>"
-            f"Qi Density: {world.qi_density} | Aggressiveness: {world.aggressiveness}"
+            f"<b>{world.name}</b> ({world.era}) &nbsp; • &nbsp; "
+            f"Regions: {len(world.regions)} &nbsp; • &nbsp; Sects: {len(world.sects)} &nbsp; • &nbsp; "
+            f"Qi Density: {world.qi_density} &nbsp; • &nbsp; Aggressiveness: {world.aggressiveness}"
         )
+
+        self.world_map.set_world(world, self.engine.player)
+        self.world_map.set_known_npcs({npc.id for npc in self.engine.get_known_npcs()})
+        tracked = set(self.engine.player.tracked_npcs) if self.engine.player else set()
+        self.world_map.set_tracked_npcs(tracked)
 
         if self.regions_list.count() == 0:
             for region in world.regions:
-                self.regions_list.addItem(
-                    f"📍 {region.name} - {region.type} (Qi: {region.qi_density}, Danger: {region.danger_level})"
+                row = QListWidgetItem(
+                    f"📍 {region.name}\n{region.type} • {region.element} • Qi {region.qi_density} • Danger {region.danger_level}"
                 )
+                row.setData(Qt.UserRole, region.id)
+                self.regions_list.addItem(row)
 
         if self.sects_list.count() == 0:
             for sect in world.sects[:10]:
                 self.sects_list.addItem(
                     f"⚔️ {sect['name']} - {sect['philosophy']} ({sect['character']})"
                 )
+
+        if self._selected_region_id is None and self.engine.player:
+            self._selected_region_id = self.engine.player.region_id
+            self.world_map.selected_region_id = self._selected_region_id
+        self._update_region_detail()
+
+    def _update_region_detail(self) -> None:
+        if not self.engine or not self.engine.world or self._selected_region_id is None:
+            return
+        region = next((r for r in self.engine.world.regions if r.id == self._selected_region_id), None)
+        if not region:
+            return
+
+        npc_count = sum(1 for npc in self.engine.world.npcs if npc.is_alive and npc.region_id == region.id)
+        known_count = sum(1 for npc in self.engine.get_known_npcs() if npc.is_alive and npc.region_id == region.id)
+        connected_names = [
+            self.engine.get_region_name(region_id) for region_id in region.connections
+        ]
+        resources = ", ".join(region.resources) or "Unknown"
+        connections = ", ".join(connected_names) or "None"
+        player_here = self.engine.player and self.engine.player.region_id == region.id
+
+        self.region_detail.setHtml(f"""
+            <h2 style='color:{COLORS['accent_jade']}'>{region.name}</h2>
+            <b>Landscape:</b> {region.type}<br>
+            <b>Element:</b> {region.element}<br>
+            <b>Qi density:</b> {region.qi_density}/10<br>
+            <b>Danger:</b> {region.danger_level}/10<br>
+            <b>Resources:</b> {resources}<br>
+            <b>Hidden locations:</b> {region.hidden_locations}<br>
+            <b>Connected to:</b> {connections}<br><br>
+            <b>Living cultivators here:</b> {npc_count}<br>
+            <b>You have met:</b> {known_count}<br>
+            <b>Your presence:</b> {'You are here.' if player_here else 'You are elsewhere.'}
+        """)
 
     def _update_player_ui(self) -> None:
         if not self.engine.player:
@@ -400,18 +517,96 @@ class MainWindow(QMainWindow):
                 <tr><td><b>Breakthrough chance:</b></td><td>{chance * 100:.0f}%</td></tr>
             </table>
         """)
-        self.player_progress_bar.setValue(int(player.cultivation.progress))
+        self.player_progress_bar.set_target_progress(player.cultivation.progress)
+        gain = player.last_cultivation_gain
+        self.cultivation_flow_label.setText(
+            f"Qi Flow: {player.cultivation_flow_state}  ×{player.cultivation_flow:.2f}   "
+            f"Natural gain: +{gain:.3f}% / game hour"
+        )
         self.breakthrough_btn.setEnabled(player.cultivation.can_breakthrough())
 
-        self.characters_list.clear()
-        if self.engine.world and hasattr(self.engine.world, "npcs"):
-            for npc in self.engine.world.npcs[:10]:
-                if npc.is_alive:
-                    self.characters_list.addItem(
-                        f"👤 {npc.name} - {npc.cultivation.get_stage_name()} Lvl {npc.cultivation.sublevel}\n"
-                        f"Talent: {npc.talent} | Luck: {npc.luck} | Region: {npc.region_id} | "
-                        f"Action: {npc.current_action.value if npc.current_action else 'idle'}"
-                    )
+        eye_ready = self.engine.is_heavenly_eye_available()
+        self.gacha_btn.setEnabled(eye_ready)
+        self.gacha_btn.setText("👁 Observe Fate — Omen Present" if eye_ready else "👁 Heavenly Eye — Dormant")
+        self.gacha_btn.setToolTip(self.engine.heavenly_eye_status())
+
+    def _refresh_known_npcs(self) -> None:
+        if not self.engine or not self.engine.player:
+            return
+
+        known = self.engine.get_known_npcs()
+        signature = tuple(
+            (
+                npc.id,
+                npc.region_id,
+                npc.cultivation.stage,
+                npc.cultivation.sublevel,
+                npc.is_alive,
+                npc.id in self.engine.player.tracked_npcs,
+            )
+            for npc in known
+        )
+        self.known_npc_hint.setVisible(not bool(known))
+
+        if signature != self._characters_signature:
+            selected_id = self._selected_npc_id
+            self.characters_list.clear()
+            for npc in known:
+                tracked = "⭐ " if npc.id in self.engine.player.tracked_npcs else ""
+                fated_hint = " • unusual presence" if npc.is_fated else ""
+                row = QListWidgetItem(
+                    f"{tracked}👤 {npc.name} — {npc.cultivation.get_stage_name()} Lvl {npc.cultivation.sublevel}\n"
+                    f"{self.engine.get_region_name(npc.region_id)} • Talent {npc.talent} • Luck {npc.luck}{fated_hint}"
+                )
+                row.setData(Qt.UserRole, npc.id)
+                self.characters_list.addItem(row)
+                if npc.id == selected_id:
+                    self.characters_list.setCurrentItem(row)
+            self._characters_signature = signature
+
+        if self._selected_npc_id is not None:
+            self._update_selected_npc()
+
+    def _update_selected_npc(self) -> None:
+        if not self.engine or self._selected_npc_id is None:
+            return
+        npc = self.engine.get_npc_by_id(self._selected_npc_id)
+        if not npc:
+            return
+
+        sect_name = "Unaffiliated"
+        if npc.sect_id and self.engine.world:
+            sect = next((s for s in self.engine.world.sects if s.get("id") == npc.sect_id), None)
+            if sect:
+                sect_name = sect.get("name", sect_name)
+
+        traits = ", ".join(trait.value for trait in npc.personality_traits) or "unknown"
+        goals = ", ".join(npc.goals) or "unknown"
+        action = npc.current_action.value if npc.current_action else "idle"
+        tracked = npc.id in self.engine.player.tracked_npcs
+
+        self.npc_profile.setHtml(f"""
+            <h3 style='color:{COLORS['accent_jade']}'>{'⭐ ' if tracked else ''}{npc.name}</h3>
+            <b>Status:</b> {'Alive' if npc.is_alive else 'Dead'}<br>
+            <b>Cultivation:</b> {npc.cultivation.get_stage_name()} Lvl {npc.cultivation.sublevel} ({npc.cultivation.progress:.1f}%)<br>
+            <b>Region:</b> {self.engine.get_region_name(npc.region_id)}<br>
+            <b>Sect:</b> {sect_name}<br>
+            <b>Talent / Luck:</b> {npc.talent} / {npc.luck}<br>
+            <b>Personality:</b> {traits}<br>
+            <b>Goals:</b> {goals}<br>
+            <b>Current action:</b> {action}
+        """)
+
+        self.track_npc_btn.setEnabled(True)
+        self.track_npc_btn.setText("★ Stop Tracking" if tracked else "⭐ Track This Fate")
+
+        events = self.engine.get_npc_events(npc.id, 120)
+        log_signature = tuple(event["id"] for event in events)
+        if log_signature != self._selected_npc_log_signature:
+            self.npc_event_log.clear()
+            for event in events:
+                self.npc_event_log.append(f"[Tick {event['tick']}] {event['message']}")
+            self._selected_npc_log_signature = log_signature
 
     def _refresh_inventory(self) -> None:
         if not self.engine.player:
@@ -423,8 +618,10 @@ class MainWindow(QMainWindow):
             for item in inventory
         )
         pity = self.engine.gacha_system.pity_counter
+        eye_state = "OMEN READY" if self.engine.is_heavenly_eye_available() else "dormant"
         self.inventory_summary_label.setText(
-            f"Slots: {inventory.used_slots}/{inventory.max_slots} | Items: {len(inventory)} | Heavenly Debt: {pity}"
+            f"Slots: {inventory.used_slots}/{inventory.max_slots} | Items: {len(inventory)} | "
+            f"Heavenly Debt: {pity} | Heavenly Eye: {eye_state}"
         )
         if signature == self._inventory_signature:
             return
@@ -449,7 +646,7 @@ class MainWindow(QMainWindow):
         self._on_inventory_selected()
 
     def _display_new_events(self) -> None:
-        for event in self.engine.get_events(50):
+        for event in self.engine.get_events(80):
             event_id = int(event.get("id", 0))
             if event_id in self._displayed_events:
                 continue

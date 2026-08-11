@@ -11,7 +11,14 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from core.config import CULTIVATION_PATHS, CULTIVATION_STAGES, CULTIVATION_SUBLEVELS
+from core.config import (
+    BASE_CULTIVATION_PROGRESS_PER_TICK,
+    CULTIVATION_FLOW_MAX,
+    CULTIVATION_FLOW_MIN,
+    CULTIVATION_PATHS,
+    CULTIVATION_STAGES,
+    CULTIVATION_SUBLEVELS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +136,11 @@ class Character:
     personality_traits: List[PersonalityTrait] = field(default_factory=list)
     goals: List[str] = field(default_factory=list)
 
+    # Cultivation flow is a slowly drifting efficiency state. It creates organic
+    # pacing without turning normal hourly cultivation into random setbacks.
+    cultivation_flow: float = 1.0
+    last_cultivation_gain: float = 0.0
+
     def __post_init__(self) -> None:
         self.talent = max(1, min(100, int(self.talent)))
         self.luck = max(1, min(100, int(self.luck)))
@@ -153,7 +165,34 @@ class Character:
 
     @property
     def cultivation_speed_multiplier(self) -> float:
-        return 0.5 + (self.talent / 100.0) * 1.5
+        """Talent matters strongly, but no longer makes early realms race by."""
+        return 0.65 + (self.talent / 100.0) * 0.70
+
+    def _update_cultivation_flow(self) -> float:
+        """
+        Drift smoothly around equilibrium. This changes the *rate* of normal
+        cultivation, while actual progress loss remains the job of meaningful
+        events such as qi deviation, injuries and failed breakthroughs.
+        """
+        luck_bias = (self.luck - 50) / 1000.0
+        equilibrium = 1.0 + luck_bias
+        mean_reversion = (equilibrium - self.cultivation_flow) * 0.075
+        noise = random.uniform(-0.014, 0.014)
+        self.cultivation_flow += mean_reversion + noise
+        self.cultivation_flow = max(CULTIVATION_FLOW_MIN, min(CULTIVATION_FLOW_MAX, self.cultivation_flow))
+        return self.cultivation_flow
+
+    @property
+    def cultivation_flow_state(self) -> str:
+        if self.cultivation_flow >= 1.13:
+            return "Resonant"
+        if self.cultivation_flow >= 1.04:
+            return "Harmonious"
+        if self.cultivation_flow <= 0.87:
+            return "Turbulent"
+        if self.cultivation_flow <= 0.96:
+            return "Uneven"
+        return "Steady"
 
     def cultivate(
         self,
@@ -163,15 +202,35 @@ class Character:
         penalties: float = 0.0,
     ) -> float:
         if not self.is_alive or self.cultivation.progress >= 100.0:
+            self.last_cultivation_gain = 0.0
             return 0.0
 
-        base_progress = self.cultivation_speed_multiplier * technique_multiplier
-        qi_factor = max(0.0, qi_density / 5.0)
+        flow = self._update_cultivation_flow()
+        talent_factor = self.cultivation_speed_multiplier
+        # Qi density is deliberately compressed. A rich region should matter,
+        # but moving from Qi 5 to Qi 9 must not double the entire game's pace.
+        qi_factor = max(0.45, 0.72 + 0.056 * qi_density)
+        realm_factor = 1.0 / (
+            1.0
+            + (self.cultivation.stage - 1) * 0.32
+            + (self.cultivation.sublevel - 1) * 0.035
+        )
+        path_factor = {"Sword": 1.0, "Body": 0.9, "Soul": 1.1}.get(self.cultivation.path, 1.0)
         net_modifier = max(0.0, 1.0 + bonuses - penalties)
-        requested_progress = base_progress * qi_factor * net_modifier
+        requested_progress = (
+            BASE_CULTIVATION_PROGRESS_PER_TICK
+            * talent_factor
+            * technique_multiplier
+            * qi_factor
+            * realm_factor
+            * path_factor
+            * flow
+            * net_modifier
+        )
         actual_progress = self.cultivation.add_progress(requested_progress)
+        self.last_cultivation_gain = actual_progress
 
-        self.qi = min(self.max_qi, self.qi + max(0.0, actual_progress) * 2)
+        self.qi = min(self.max_qi, self.qi + max(0.0, actual_progress) * 3.0)
         return actual_progress
 
     def take_damage(self, amount: float) -> float:
@@ -219,6 +278,8 @@ class Character:
             "tracked_by_player": self.tracked_by_player,
             "personality": [trait.value for trait in self.personality_traits],
             "goals": list(self.goals),
+            "cultivation_flow": self.cultivation_flow,
+            "last_cultivation_gain": self.last_cultivation_gain,
         }
 
     @classmethod
@@ -240,6 +301,8 @@ class Character:
             is_alive=data.get("is_alive", True),
             is_fated=data.get("is_fated", False),
             tracked_by_player=data.get("tracked_by_player", False),
+            cultivation_flow=float(data.get("cultivation_flow", 1.0)),
+            last_cultivation_gain=float(data.get("last_cultivation_gain", 0.0)),
         )
         char.cultivation = CultivationState(
             stage=data.get("stage", 1),

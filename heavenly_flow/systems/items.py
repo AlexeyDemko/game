@@ -13,6 +13,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, Iterable, List, Optional
 
+from core.config import (
+    HEAVENLY_EYE_COOLDOWN_MAX_TICKS,
+    HEAVENLY_EYE_COOLDOWN_MIN_TICKS,
+    HEAVENLY_EYE_INITIAL_MAX_TICKS,
+    HEAVENLY_EYE_INITIAL_MIN_TICKS,
+)
+
 
 class ItemRarity(Enum):
     """Item rarity levels, ordered from mundane to world-changing."""
@@ -535,11 +542,57 @@ class ProceduralItemFactory:
 
 
 class GachaSystem:
-    """Persistent Heavenly Eye generator with a lightweight pity system."""
+    """
+    Persistent Heavenly Eye system.
+
+    The Eye opens as an unpredictable world omen. The player cannot spam it or
+    buy extra attempts: after one vision the heavens close again for several
+    game days. Pity survives between openings.
+    """
 
     def __init__(self):
         self.pity_counter = 0
         self.total_pulls = 0
+        self.next_available_tick: Optional[int] = None
+        self._is_ready = False
+
+    def initialize_clock(self, current_tick: int = 0) -> None:
+        if self.next_available_tick is None and not self._is_ready:
+            self.next_available_tick = current_tick + random.randint(
+                HEAVENLY_EYE_INITIAL_MIN_TICKS,
+                HEAVENLY_EYE_INITIAL_MAX_TICKS,
+            )
+
+    def update(self, current_tick: int) -> bool:
+        """Return True only on the tick when a new omen becomes available."""
+        self.initialize_clock(current_tick)
+        if self._is_ready:
+            return False
+        if self.next_available_tick is not None and current_tick >= self.next_available_tick:
+            self._is_ready = True
+            self.next_available_tick = None
+            return True
+        return False
+
+    def is_available(self, current_tick: int) -> bool:
+        self.update(current_tick)
+        return self._is_ready
+
+    def ticks_until_available(self, current_tick: int) -> Optional[int]:
+        if self._is_ready:
+            return 0
+        self.initialize_clock(current_tick)
+        if self.next_available_tick is None:
+            return None
+        return max(0, self.next_available_tick - current_tick)
+
+    def consume_opportunity(self, current_tick: int) -> None:
+        """Close the Eye and schedule the next hidden heavenly cycle."""
+        self._is_ready = False
+        self.next_available_tick = current_tick + random.randint(
+            HEAVENLY_EYE_COOLDOWN_MIN_TICKS,
+            HEAVENLY_EYE_COOLDOWN_MAX_TICKS,
+        )
 
     def _minimum_rarity_for_pity(self) -> ItemRarity:
         if self.pity_counter >= 50:
@@ -564,7 +617,6 @@ class GachaSystem:
             )
             results.append(item)
 
-            # A genuinely strong result repays the accumulated Heavenly Debt.
             if item.rarity.rank >= ItemRarity.EPIC.rank:
                 self.pity_counter = 0
 

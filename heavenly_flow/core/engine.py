@@ -1,19 +1,24 @@
 """
 Main game engine for Heavenly Flow.
-Coordinates time, cultivation, procedural events, gacha and world simulation.
+Coordinates time, cultivation, procedural events, Heavenly Eye and world simulation.
 """
 
 from __future__ import annotations
 
 import logging
+import random
 from typing import Optional
 
-from core.config import LOG_MAX_ENTRIES
+from core.config import (
+    LOG_MAX_ENTRIES,
+    PLAYER_NPC_ENCOUNTER_CHANCE_PER_TICK,
+    PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS,
+)
 from core.time_system import TimeSpeed, TimeSystem
 from systems.cultivation import CultivationSystem
 from systems.event_chains import EventChainSystem
 from systems.items import GachaSystem, Item, get_item_by_name
-from systems.random_events import GameEvent, generate_random_event
+from systems.random_events import EventType, GameEvent, generate_random_event
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +36,17 @@ class GameEngine:
         self.world = None
         self.player = None
 
+        # The main chronicle contains the player and world. NPC lives are kept
+        # separately so a busy world does not bury the player's story.
         self._event_log: list[dict] = []
+        self._npc_event_logs: dict[int, list[dict]] = {}
+        self._known_npc_ids: set[int] = set()
         self._event_sequence = 0
+
         self._is_initialized = False
         self._last_save_tick = 0
         self._last_breakthrough_ready_state: Optional[tuple[int, int]] = None
+        self._last_npc_encounter_tick = -10_000
 
         self.time_system.register_tick_callback(self._on_tick)
 
@@ -52,6 +63,8 @@ class GameEngine:
             generator = WorldGenerator(self.database, seed)
             self.world = generator.generate_world(engine=self)
             self.player = self._create_player(selected_bonuses or [])
+            self.gacha_system.initialize_clock(self.current_tick)
+            self._initialize_npc_timelines()
 
             logger.info("World generated: %s", self.world.name)
             logger.info("Regions: %s, Sects: %s", len(self.world.regions), len(self.world.sects))
@@ -64,7 +77,6 @@ class GameEngine:
             return False
 
     def _create_player(self, selected_bonuses: list) -> "Player":
-        import random
         from characters.player import Player
 
         player_names = ["Wei Wuxian", "Lan Wangji", "Xie Lian", "Hua Cheng", "Shen Qingqiu"]
@@ -121,6 +133,26 @@ class GameEngine:
             if effects.get("qi_vision"):
                 player.has_qi_vision = True
 
+    def _initialize_npc_timelines(self) -> None:
+        if not self.world:
+            return
+        for npc in self.world.npcs:
+            self.add_npc_event(
+                npc.id,
+                "life_beginning",
+                (
+                    f"{npc.name} entered the chronicle in {self.get_region_name(npc.region_id)} — "
+                    f"{npc.cultivation.get_stage_name()} Level {npc.cultivation.sublevel}, "
+                    f"talent {npc.talent}."
+                ),
+                {
+                    "character_id": npc.id,
+                    "region_id": npc.region_id,
+                    "stage": npc.cultivation.stage,
+                    "sublevel": npc.cultivation.sublevel,
+                },
+            )
+
     def _on_tick(self, tick: int) -> None:
         self._process_simulation(tick)
         if tick % 100 == 0 and tick != self._last_save_tick:
@@ -134,6 +166,7 @@ class GameEngine:
             "region_name": "the surrounding region",
             "qi_density": 5,
             "danger": 5,
+            "nearby_npcs": [],
         }
 
         if self.world and self.world.regions and self.player:
@@ -147,6 +180,17 @@ class GameEngine:
                     })
                     break
 
+            context["nearby_npcs"] = [
+                {
+                    "id": npc.id,
+                    "name": npc.name,
+                    "stage": npc.cultivation.stage,
+                    "sublevel": npc.cultivation.sublevel,
+                }
+                for npc in self.world.npcs
+                if npc.is_alive and npc.region_id == self.player.region_id
+            ]
+
         if self.player and self.player.sect_id and self.world:
             for sect in self.world.sects:
                 if sect.get("id") == self.player.sect_id:
@@ -158,13 +202,22 @@ class GameEngine:
     def _process_simulation(self, tick: int) -> None:
         from core.config import LAYER_INTERVALS
 
+        if self.gacha_system.update(tick):
+            self.add_event(
+                "heavenly_eye_omen",
+                "👁 The Heavenly Eye has opened. For a brief moment, fate can be observed.",
+                {"available": True},
+            )
+
         if self.player and self.player.is_alive and tick % LAYER_INTERVALS["personal"] == 0:
             qi_density, event_context = self._get_player_region_context()
 
-            # Ordinary cultivation is state progression, not a journal event.
+            # Ordinary cultivation changes state silently. Its rhythm is shown by
+            # the cultivation UI rather than being spammed into the chronicle.
             self.player.cultivate_tick(qi_density=qi_density)
 
-            # Existing causal chains resolve before a new unrelated event is considered.
+            self._maybe_player_npc_encounter(tick)
+
             chain_events = self.event_chain_system.update(
                 current_tick=tick,
                 character_name=self.player.name,
@@ -191,8 +244,17 @@ class GameEngine:
 
         if self.world and tick % LAYER_INTERVALS["personal"] == 0:
             npc_results = self.world.simulate_personal_layer(tick=tick, engine=self)
-            for event_data in npc_results.get("events", [])[:4]:
-                self.add_event(**event_data)
+            for event_data in npc_results.get("events", []):
+                data = dict(event_data.get("data", {}) or {})
+                npc_id = data.get("character_id")
+                if npc_id is None:
+                    continue
+                self.add_npc_event(
+                    int(npc_id),
+                    event_data.get("event_type", "npc_action"),
+                    event_data.get("message", ""),
+                    data,
+                )
 
         if self.world and tick % LAYER_INTERVALS["faction"] == 0:
             faction_results = self.world.simulate_faction_layer()
@@ -209,10 +271,71 @@ class GameEngine:
             for event_data in cosmological_results.get("events", []):
                 self.add_event(**event_data)
 
+    def _maybe_player_npc_encounter(self, tick: int) -> None:
+        if not self.player or not self.world:
+            return
+        if tick - self._last_npc_encounter_tick < PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS:
+            return
+
+        nearby = [
+            npc for npc in self.world.npcs
+            if npc.is_alive and npc.region_id == self.player.region_id
+        ]
+        if not nearby:
+            return
+
+        unknown = [npc for npc in nearby if npc.id not in self._known_npc_ids]
+        # New faces are preferred so the character roster unfolds naturally.
+        chance = PLAYER_NPC_ENCOUNTER_CHANCE_PER_TICK * (1.7 if unknown else 1.0)
+        if random.random() >= chance:
+            return
+
+        npc = random.choice(unknown or nearby)
+        self._last_npc_encounter_tick = tick
+        is_new = npc.id not in self._known_npc_ids
+        self._known_npc_ids.add(npc.id)
+
+        if is_new:
+            traits = ", ".join(trait.value for trait in npc.personality_traits[:2]) or "reserved"
+            self.add_event(
+                "npc_encounter",
+                (
+                    f"🤝 In {self.get_region_name(npc.region_id)}, {self.player.name} crossed paths with "
+                    f"{npc.name}, a {npc.cultivation.get_stage_name()} cultivator. "
+                    f"Something about them seemed {traits}. Their fate is now visible in Characters."
+                ),
+                {"other_character_id": npc.id, "region_id": npc.region_id, "new_acquaintance": True},
+            )
+            npc_message = f"{npc.name} first encountered {self.player.name} in {self.get_region_name(npc.region_id)}."
+        else:
+            npc_message = f"{npc.name} crossed paths with {self.player.name} again in {self.get_region_name(npc.region_id)}."
+
+        self.add_npc_event(
+            npc.id,
+            "met_player",
+            npc_message,
+            {"character_id": npc.id, "region_id": npc.region_id},
+        )
+
     def _publish_procedural_event(self, event: GameEvent, allow_chain_start: bool) -> None:
         self._apply_procedural_event_effects(event)
         if allow_chain_start:
             self.event_chain_system.maybe_start_chain(event, self.current_tick)
+
+        other_id = event.data.get("other_character_id")
+        if other_id is not None:
+            npc = self.get_npc_by_id(int(other_id))
+            if npc:
+                was_unknown = npc.id not in self._known_npc_ids
+                self._known_npc_ids.add(npc.id)
+                self.add_npc_event(
+                    npc.id,
+                    "met_player",
+                    f"{npc.name} became involved in {self.player.name}'s event: {event.title}.",
+                    {"character_id": npc.id, "player_event": event.to_dict()},
+                )
+                if was_unknown:
+                    event.data["new_acquaintance"] = True
 
         prefix = event.to_log_string().replace(f"[Tick {event.timestamp}] ", "")
         self.add_event(
@@ -291,15 +414,29 @@ class GameEngine:
         )
         return success, message
 
-    def perform_gacha(self, count: int = 3) -> list[Item]:
+    def is_heavenly_eye_available(self) -> bool:
+        return self.gacha_system.is_available(self.current_tick)
+
+    def heavenly_eye_status(self) -> str:
+        if self.is_heavenly_eye_available():
+            return "The omen is present. Fate can be observed now."
+        return "The heavens are silent. The next omen cannot be forced."
+
+    def perform_gacha(self, count: int = 1) -> list[Item]:
         if not self.player:
             return []
+        if not self.gacha_system.is_available(self.current_tick):
+            return []
 
+        # One omen = one vision. The rarity and pity system carry the excitement,
+        # rather than allowing repeated multi-pulls.
         rolled = self.gacha_system.pull(
-            count=count,
+            count=1,
             luck=self.player.luck,
             stage=self.player.cultivation.stage,
         )
+        self.gacha_system.consume_opportunity(self.current_tick)
+
         obtained: list[Item] = []
         rejected: list[str] = []
         for item in rolled:
@@ -308,8 +445,8 @@ class GameEngine:
             else:
                 rejected.append(item.name)
 
-        names = ", ".join(f"{item.name} [{item.rarity.value}]" for item in obtained) or "nothing (inventory full)"
-        message = f"🎰 Heavenly Eye revealed: {names}. Heavenly Debt: {self.gacha_system.pity_counter}."
+        names = ", ".join(f"{item.name} [{item.rarity.value}]" for item in obtained) or "nothing tangible"
+        message = f"👁 Heavenly Eye revealed: {names}. Heavenly Debt: {self.gacha_system.pity_counter}."
         if rejected:
             message += f" Inventory full: {', '.join(rejected)}."
         self.add_event(
@@ -321,6 +458,46 @@ class GameEngine:
             },
         )
         return obtained
+
+    def get_region_name(self, region_id: int) -> str:
+        if self.world:
+            for region in self.world.regions:
+                if region.id == region_id:
+                    return region.name
+        return f"Region {region_id}"
+
+    def get_npc_by_id(self, npc_id: int):
+        if not self.world:
+            return None
+        for npc in self.world.npcs:
+            if npc.id == npc_id:
+                return npc
+        return None
+
+    def get_known_npcs(self) -> list:
+        if not self.world:
+            return []
+        return [npc for npc in self.world.npcs if npc.id in self._known_npc_ids]
+
+    def is_npc_known(self, npc_id: int) -> bool:
+        return npc_id in self._known_npc_ids
+
+    def toggle_track_npc(self, npc_id: int) -> bool:
+        if not self.player or npc_id not in self._known_npc_ids:
+            return False
+        npc = self.get_npc_by_id(npc_id)
+        if not npc:
+            return False
+
+        if npc_id in self.player.tracked_npcs:
+            self.player.remove_tracked_npc(npc_id)
+            npc.tracked_by_player = False
+            return False
+
+        if self.player.add_tracked_npc(npc_id):
+            npc.tracked_by_player = True
+            return True
+        return False
 
     def start(self, speed: TimeSpeed = TimeSpeed.X1) -> None:
         if not self._is_initialized:
@@ -346,9 +523,9 @@ class GameEngine:
             self.time_system.advance_tick()
         return ticks_to_process
 
-    def add_event(self, event_type: str, message: str, data: Optional[dict] = None) -> None:
+    def _build_event(self, event_type: str, message: str, data: Optional[dict] = None) -> dict:
         self._event_sequence += 1
-        event = {
+        return {
             "id": self._event_sequence,
             "tick": self.time_system.current_tick,
             "game_hours": self.time_system.game_hours,
@@ -356,19 +533,33 @@ class GameEngine:
             "message": message,
             "data": data or {},
         }
+
+    def add_event(self, event_type: str, message: str, data: Optional[dict] = None) -> None:
+        """Add a player/world event to the main chronicle."""
+        event = self._build_event(event_type, message, data)
         self._event_log.append(event)
         if len(self._event_log) > LOG_MAX_ENTRIES:
             self._event_log = self._event_log[-LOG_MAX_ENTRIES:]
 
+    def add_npc_event(self, npc_id: int, event_type: str, message: str, data: Optional[dict] = None) -> None:
+        """Append an event to one NPC's private life timeline."""
+        event = self._build_event(event_type, message, data)
+        timeline = self._npc_event_logs.setdefault(int(npc_id), [])
+        timeline.append(event)
+        if len(timeline) > LOG_MAX_ENTRIES:
+            self._npc_event_logs[int(npc_id)] = timeline[-LOG_MAX_ENTRIES:]
+
     def get_events(self, limit: int = 50) -> list[dict]:
         return self._event_log[-limit:]
+
+    def get_npc_events(self, npc_id: int, limit: int = 100) -> list[dict]:
+        return self._npc_event_logs.get(int(npc_id), [])[-limit:]
 
     def clear_events(self) -> None:
         self._event_log.clear()
 
     def _save_game(self) -> None:
         if self.database:
-            # Persistence of the full new state is intentionally kept for the next iteration.
             logger.debug("Autosave checkpoint reached")
 
     def shutdown(self) -> None:

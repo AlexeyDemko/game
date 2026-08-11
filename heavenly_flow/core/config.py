@@ -10,6 +10,25 @@ VERSION = "0.1.0-dev"
 TICK_DURATION_SECONDS = 1.0  # Real seconds per game tick at 1x speed
 OFFLINE_PROGRESS_CAP_HOURS = 8  # Maximum offline progress (GDD 2.4, DevRules 2.3)
 
+# Cultivation pacing. One tick is one game hour. The old value was effectively
+# ~1% per hour, which made a sublevel finish in roughly a minute at x1.
+# This rate makes ordinary cultivation a long-term background process while
+# insights, pills and setbacks remain emotionally meaningful.
+BASE_CULTIVATION_PROGRESS_PER_TICK = 0.055
+CULTIVATION_FLOW_MIN = 0.76
+CULTIVATION_FLOW_MAX = 1.24
+
+# Heavenly Eye (GDD 15): it is an omen, not a button that can be spammed.
+# The exact next opening is intentionally hidden from the player.
+HEAVENLY_EYE_INITIAL_MIN_TICKS = 36
+HEAVENLY_EYE_INITIAL_MAX_TICKS = 72
+HEAVENLY_EYE_COOLDOWN_MIN_TICKS = 72   # 3 game days
+HEAVENLY_EYE_COOLDOWN_MAX_TICKS = 168  # 7 game days
+
+# Player/NPC encounters. Known NPCs are discovered through actual meetings.
+PLAYER_NPC_ENCOUNTER_CHANCE_PER_TICK = 0.022
+PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS = 18
+
 # Time speeds
 TIME_SPEEDS = {
     'paused': 0,
@@ -86,3 +105,10 @@ class Config:
     MAX_TRACKED_NPCS = 5
     DAO_POINTS_BASE = 100
     LOG_MAX_ENTRIES = 500
+    BASE_CULTIVATION_PROGRESS_PER_TICK = BASE_CULTIVATION_PROGRESS_PER_TICK
+    CULTIVATION_FLOW_MIN = CULTIVATION_FLOW_MIN
+    CULTIVATION_FLOW_MAX = CULTIVATION_FLOW_MAX
+    HEAVENLY_EYE_INITIAL_MIN_TICKS = HEAVENLY_EYE_INITIAL_MIN_TICKS
+    HEAVENLY_EYE_INITIAL_MAX_TICKS = HEAVENLY_EYE_INITIAL_MAX_TICKS
+    HEAVENLY_EYE_COOLDOWN_MIN_TICKS = HEAVENLY_EYE_COOLDOWN_MIN_TICKS
+    HEAVENLY_EYE_COOLDOWN_MAX_TICKS = HEAVENLY_EYE_COOLDOWN_MAX_TICKS
