@@ -10,6 +10,13 @@ import random
 
 from .character import Character, CharacterType, PersonalityTrait
 from systems.items import Inventory, Item, ItemType, ProceduralItemFactory
+from core.config import (
+    NPC_AMBIENT_COMBAT_CHANCE,
+    NPC_EVENT_COOLDOWN_MULTIPLIER,
+    NPC_EVENT_FREQUENCY_MULTIPLIER,
+    NPC_TRAVEL_CHRONICLE_COOLDOWN_TICKS,
+    NPC_MENTOR_LEAD_COOLDOWN_TICKS,
+)
 
 
 if TYPE_CHECKING:
@@ -50,6 +57,9 @@ class NPC(Character):
         self.current_action: Optional[AIAction] = None
         self.action_ticks_remaining: int = 0
         self.last_evaluated_tick: int = 0
+        self._last_travel_log_tick: int = -10_000
+        self._last_flee_log_tick: int = -10_000
+        self._last_mentor_lead_tick: int = -10_000
         
         # Memory of threats and opportunities
         self.known_threats: List[int] = []  # Character IDs
@@ -104,6 +114,17 @@ class NPC(Character):
                 cultivate_chance -= 0.12
             if random.random() < max(0.20, min(0.92, cultivate_chance)):
                 return AIAction.CULTIVATE
+
+        # Ambient conflict is rare and danger/personality driven. The engine
+        # resolves the actual fight; this decision only creates the possibility.
+        danger = world_state.get('region_danger', {}).get(self.region_id, 5)
+        combat_chance = NPC_AMBIENT_COMBAT_CHANCE * (0.55 + danger / 8.0)
+        if PersonalityTrait.CRUEL in self.personality_traits:
+            combat_chance *= 1.7
+        if PersonalityTrait.CAUTIOUS in self.personality_traits:
+            combat_chance *= 0.45
+        if random.random() < min(0.08, combat_chance):
+            return AIAction.FIGHT
 
         # Check relationships
         if self._needs_ally():
@@ -253,6 +274,8 @@ class NPC(Character):
             result = self._execute_fight(world_state, result)
         elif action == AIAction.FLEE:
             result = self._execute_flee(world_state, result)
+        elif action in {AIAction.HIDE, AIAction.REST}:
+            result = self._execute_rest(world_state, result)
         elif action == AIAction.SEEK_MENTOR:
             result = self._execute_seek_mentor(world_state, result)
         elif action == AIAction.JOIN_SECT:
@@ -264,7 +287,7 @@ class NPC(Character):
     def _execute_cultivate(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
         """Cultivate silently; only a breakthrough is noteworthy enough for the journal."""
         qi_density = world_state.get('region_qi_density', {}).get(self.region_id, 5)
-        self.cultivate(qi_density=qi_density)
+        self.cultivate(qi_density=qi_density, current_tick=world_state.get('current_tick', 0))
 
         if self.cultivation.can_breakthrough():
             from systems.cultivation import CultivationSystem
@@ -299,21 +322,25 @@ class NPC(Character):
         connections = world_state.get('region_connections', {}).get(self.region_id, [])
         if connections and random.random() < 0.34:
             self.region_id = random.choice(connections)
-            # Movement belongs in the NPC's own timeline. It is useful biography,
-            # but it should never flood the player's main chronicle.
-            result['events'].append({
-                'type': 'npc_travel',
-                'message': (
-                    f"{self.name} travelled from "
-                    f"{world_state.get('region_names', {}).get(old_region, f'Region {old_region}')} to "
-                    f"{world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}')}."
-                ),
-                'data': {
-                    'character_id': self.id,
-                    'from_region_id': old_region,
-                    'region_id': self.region_id,
-                },
-            })
+            # Actual movement may be frequent enough to keep the map alive, but
+            # biography only records meaningful journeys at a humane cadence.
+            current_tick = int(world_state.get('current_tick', 0))
+            if current_tick - self._last_travel_log_tick >= NPC_TRAVEL_CHRONICLE_COOLDOWN_TICKS:
+                result['events'].append({
+                    'type': 'npc_travel',
+                    'message': (
+                        f"{self.name} travelled from "
+                        f"{world_state.get('region_names', {}).get(old_region, f'Region {old_region}')} to "
+                        f"{world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}')} ."
+                    ).replace(' .', '.'),
+                    'data': {
+                        'character_id': self.id,
+                        'from_region_id': old_region,
+                        'region_id': self.region_id,
+                    },
+                })
+                self._last_travel_log_tick = current_tick
+
 
         if random.random() >= 0.18:
             return result
@@ -327,11 +354,15 @@ class NPC(Character):
             character_luck=self.luck / 100.0,
             current_tick=world_state.get('current_tick', 0),
             context={
+                'actor_id': self.id,
+                'path': self.cultivation.path,
                 'region': self.region_id,
                 'region_name': world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}'),
                 'qi_density': world_state.get('region_qi_density', {}).get(self.region_id, 5),
                 'danger': world_state.get('region_danger', {}).get(self.region_id, 5),
             },
+            frequency_multiplier=NPC_EVENT_FREQUENCY_MULTIPLIER,
+            cooldown_multiplier=NPC_EVENT_COOLDOWN_MULTIPLIER,
         )
         if not event:
             return result
@@ -348,47 +379,51 @@ class NPC(Character):
         return result
 
     def _execute_fight(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Resolve a lightweight NPC combat and generate procedural loot on victory."""
-        enemy_types = ["spirit beast", "rogue cultivator", "demonic beast", "rival"]
-        enemy = random.choice(enemy_types)
-        victory = random.random() < min(0.85, 0.45 + self.talent / 200.0)
+        """Resolve combat through the shared engine when available."""
+        engine = world_state.get('engine')
+        if engine is not None:
+            combat_events = engine.resolve_npc_combat(self)
+            result['events'].extend(combat_events)
+            return result
 
+        # Safe fallback for isolated NPC unit tests without a GameEngine.
+        enemy = random.choice(["spirit beast", "rogue cultivator", "demonic beast"])
+        victory = random.random() < min(0.82, 0.42 + self.talent / 220.0)
         result['events'].append({
             'type': 'npc_combat',
-            'message': f"{self.name} fought a {enemy}. {'Victory.' if victory else 'Forced to retreat.'}",
+            'message': f"{self.name} fought a {enemy}. {'Victory.' if victory else 'Retreated.'}",
             'data': {'enemy': enemy, 'victory': victory, 'character_id': self.id},
         })
-
-        if victory and random.random() < 0.35:
-            loot = ProceduralItemFactory.create_random_item(
-                stage=self.cultivation.stage,
-                luck=self.luck,
-                item_type=ItemType.MATERIAL if random.random() < 0.65 else None,
-            )
-            if self.inventory.add_item(loot):
-                result['events'].append({
-                    'type': 'item_looted',
-                    'message': f"{self.name} looted {loot.name}.",
-                    'data': {'item': loot.to_dict(), 'character_id': self.id},
-                })
-
         return result
 
     def _execute_flee(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute flee action."""
-        result['events'].append({
-            'type': 'npc_flee',
-            'message': f"{self.name} fled from danger",
-        })
-        
-        # Clear threats after fleeing
+        """Retreat, recover enough to avoid an infinite flee loop, and log sparingly."""
+        current_tick = int(world_state.get('current_tick', 0))
         self.known_threats.clear()
-        
+        self.heal(self.max_hp * random.uniform(0.10, 0.18))
+
+        if current_tick - self._last_flee_log_tick >= 36:
+            result['events'].append({
+                'type': 'npc_flee',
+                'message': f"{self.name} withdrew from danger and tended to their wounds.",
+                'data': {'character_id': self.id},
+            })
+            self._last_flee_log_tick = current_tick
+        return result
+
+    def _execute_rest(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
+        """Quiet recovery action; routine healing does not enter the Fate Chronicle."""
+        self.heal(self.max_hp * random.uniform(0.05, 0.09))
+        self.qi = min(self.max_qi, self.qi + self.max_qi * 0.06)
         return result
     
     def _execute_seek_mentor(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        """Seeking is routine; only an actual lead is worthy of the life timeline."""
-        if random.random() < 0.055:
+        """Seeking is routine; biography records only occasional meaningful leads."""
+        current_tick = int(world_state.get('current_tick', 0))
+        if (
+            current_tick - self._last_mentor_lead_tick >= NPC_MENTOR_LEAD_COOLDOWN_TICKS
+            and random.random() < 0.075
+        ):
             clues = [
                 "heard that a reclusive elder had returned to the mountains",
                 "received the name of a wandering instructor from a merchant",
@@ -400,6 +435,7 @@ class NPC(Character):
                 'message': f"{self.name} {random.choice(clues)}.",
                 'data': {'character_id': self.id},
             })
+            self._last_mentor_lead_tick = current_tick
         return result
     
     def _execute_join_sect(self, world_state: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:

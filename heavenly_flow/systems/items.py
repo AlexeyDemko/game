@@ -1,14 +1,10 @@
-"""
-Item, inventory and Heavenly Eye systems for Heavenly Flow.
-
-The module keeps a small curated database for starter/legacy content, while all
-normal rewards and gacha results are generated procedurally.
-"""
+"""Items, inventory, procedural loot and the Heavenly Eye for Heavenly Flow."""
 
 from __future__ import annotations
 
 import copy
 import random
+import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, Iterable, List, Optional
@@ -22,8 +18,6 @@ from core.config import (
 
 
 class ItemRarity(Enum):
-    """Item rarity levels, ordered from mundane to world-changing."""
-
     COMMON = "Common"
     UNCOMMON = "Uncommon"
     RARE = "Rare"
@@ -50,7 +44,6 @@ class ItemRarity(Enum):
 
     @property
     def weight(self) -> float:
-        """Base generation weight, close to GDD 13.4 probabilities."""
         return {
             ItemRarity.COMMON: 50.0,
             ItemRarity.UNCOMMON: 25.0,
@@ -85,8 +78,6 @@ class ItemRarity(Enum):
 
 
 class ItemType(Enum):
-    """Item type categories used by gameplay systems."""
-
     CULTIVATION_PILL = "Cultivation Pill"
     BREAKTHROUGH_PILL = "Breakthrough Pill"
     TECHNIQUE = "Technique"
@@ -101,7 +92,6 @@ class ItemType(Enum):
     def from_value(cls, value: object) -> "ItemType":
         if isinstance(value, ItemType):
             return value
-
         text = str(value or "misc").strip().lower().replace("_", " ")
         aliases = {
             "pill": cls.CULTIVATION_PILL,
@@ -121,7 +111,6 @@ class ItemType(Enum):
         }
         if text in aliases:
             return aliases[text]
-
         for item_type in cls:
             if text in {item_type.name.lower().replace("_", " "), item_type.value.lower()}:
                 return item_type
@@ -130,7 +119,7 @@ class ItemType(Enum):
 
 @dataclass
 class Item:
-    """A generated or curated game item."""
+    """A generated or curated item with a small persistent history."""
 
     name: str
     item_type: ItemType
@@ -144,6 +133,9 @@ class Item:
     unique: bool = False
     quantity: int = 1
     stackable: bool = False
+    item_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    metadata: Dict = field(default_factory=dict)
+    history: List[Dict] = field(default_factory=list)
 
     def __str__(self) -> str:
         quantity = f" x{self.quantity}" if self.quantity > 1 else ""
@@ -152,8 +144,20 @@ class Item:
     def can_use_at_stage(self, stage: int) -> bool:
         return stage >= self.stage_requirement
 
+    def record_history(self, tick: int, event_type: str, owner: str = "", detail: str = "") -> None:
+        self.history.append({
+            "tick": int(tick),
+            "type": event_type,
+            "owner": owner,
+            "detail": detail,
+        })
+        # Avoid unbounded save growth while still preserving a useful lineage.
+        if len(self.history) > 24:
+            self.history = self.history[-24:]
+
     def to_dict(self) -> Dict:
         return {
+            "item_id": self.item_id,
             "name": self.name,
             "type": self.item_type.value,
             "rarity": self.rarity.value,
@@ -166,14 +170,14 @@ class Item:
             "unique": self.unique,
             "quantity": self.quantity,
             "stackable": self.stackable,
+            "metadata": copy.deepcopy(self.metadata),
+            "history": copy.deepcopy(self.history),
         }
 
     @classmethod
     def from_dict(cls, data: Dict) -> "Item":
-        """Convert both the old dict format and the new serialized format."""
         item_type = ItemType.from_value(data.get("type", data.get("item_type")))
         rarity = ItemRarity.from_value(data.get("rarity", "Common"))
-
         effect_value = data.get("effect_value")
         if effect_value is None:
             if item_type == ItemType.CULTIVATION_PILL:
@@ -189,8 +193,8 @@ class Item:
             ItemType.MATERIAL,
             ItemType.CURRENCY,
         }
-
         return cls(
+            item_id=data.get("item_id") or uuid.uuid4().hex[:12],
             name=data.get("name", "Unknown Item"),
             item_type=item_type,
             rarity=rarity,
@@ -203,10 +207,11 @@ class Item:
             unique=bool(data.get("unique", False)),
             quantity=max(1, int(data.get("quantity", 1) or 1)),
             stackable=bool(data.get("stackable", stackable_default)),
+            metadata=copy.deepcopy(data.get("metadata", {})),
+            history=copy.deepcopy(data.get("history", [])),
         )
 
 
-# Curated items remain useful as deterministic starter/quest rewards.
 ITEMS_DATABASE: Dict[str, Item] = {
     "basic_spirit_stone": Item(
         name="Basic Spirit Stone",
@@ -241,7 +246,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
 
 
 class Inventory:
-    """Single inventory implementation for both Player and NPC objects."""
+    """Single inventory implementation for Player and NPC objects."""
 
     def __init__(self, max_slots: int = 20):
         self.items: List[Item] = []
@@ -273,10 +278,8 @@ class Inventory:
         return self.used_slots >= self.max_slots
 
     def add_item(self, item: Item) -> bool:
-        """Add an item, stacking compatible consumables/materials when possible."""
         if not isinstance(item, Item):
             raise TypeError("Inventory accepts Item objects only")
-
         if item.stackable and not item.unique:
             for existing in self.items:
                 if (
@@ -287,33 +290,31 @@ class Inventory:
                     and existing.rarity == item.rarity
                 ):
                     existing.quantity += item.quantity
+                    # Preserve meaningful lineage on merged stacks.
+                    existing.history.extend(copy.deepcopy(item.history))
+                    existing.history = existing.history[-24:]
                     return True
-
         if self.is_full():
             return False
-
         self.items.append(copy.deepcopy(item))
         return True
 
     def get_item(self, item_name: str) -> Optional[Item]:
-        for item in self.items:
-            if item.name == item_name:
-                return item
-        return None
+        return next((item for item in self.items if item.name == item_name), None)
+
+    def get_item_by_id(self, item_id: str) -> Optional[Item]:
+        return next((item for item in self.items if item.item_id == item_id), None)
 
     def remove_item(self, item_name: str, quantity: int = 1) -> Optional[Item]:
-        """Remove quantity from a stack and return the removed item."""
         quantity = max(1, quantity)
         for index, item in enumerate(self.items):
             if item.name != item_name:
                 continue
-
             if item.quantity > quantity:
                 item.quantity -= quantity
                 removed = copy.deepcopy(item)
                 removed.quantity = quantity
                 return removed
-
             return self.items.pop(index)
         return None
 
@@ -332,28 +333,20 @@ class Inventory:
 
     def get_best_breakthrough_item(self, character_stage: int) -> Optional[Item]:
         candidates = [
-            item
-            for item in self.items
-            if item.item_type == ItemType.BREAKTHROUGH_PILL
-            and item.can_use_at_stage(character_stage)
+            item for item in self.items
+            if item.item_type == ItemType.BREAKTHROUGH_PILL and item.can_use_at_stage(character_stage)
         ]
-        if not candidates:
-            return None
-        return max(candidates, key=lambda item: (item.effect_value, item.rarity.rank))
+        return max(candidates, key=lambda item: (item.effect_value, item.rarity.rank), default=None)
 
     def get_breakthrough_bonus(self, character_stage: Optional[int] = None) -> float:
-        """Return the bonus of the best usable pill, not the sum of every pill."""
         if character_stage is None:
-            candidates = self.get_items_by_type(ItemType.BREAKTHROUGH_PILL)
-            return max((item.effect_value for item in candidates), default=0.0)
+            return max((item.effect_value for item in self.get_items_by_type(ItemType.BREAKTHROUGH_PILL)), default=0.0)
         item = self.get_best_breakthrough_item(character_stage)
         return item.effect_value if item else 0.0
 
     def consume_breakthrough_item(self, character_stage: int) -> Optional[Item]:
         item = self.get_best_breakthrough_item(character_stage)
-        if not item:
-            return None
-        return self.remove_item(item.name, 1)
+        return self.remove_item(item.name, 1) if item else None
 
     def get_summary(self) -> List[str]:
         return [str(item) for item in self.items]
@@ -373,59 +366,81 @@ class Inventory:
 
 
 class ProceduralItemFactory:
-    """Combinatorial item generator based on GDD section 13."""
+    """Combinatorial item generator with realm-aware rarity gates."""
 
     PREFIXES = [
-        "Ancient", "Forgotten", "Heavenly", "Demonic", "Bloodstained",
-        "Emerald", "Void", "Sealed", "Awakened", "Cursed", "Silent",
-        "Starforged", "Moonlit", "Ninefold", "Primordial", "Stormbound",
+        "Ancient", "Forgotten", "Heavenly", "Demonic", "Bloodstained", "Emerald",
+        "Void", "Sealed", "Awakened", "Cursed", "Silent", "Starforged", "Moonlit",
+        "Ninefold", "Primordial", "Stormbound",
     ]
-
     ROOTS = {
         ItemType.CULTIVATION_PILL: ["Lotus Elixir", "Qi Nectar", "Jade Extract", "Spirit Dew", "Cloud Powder"],
         ItemType.BREAKTHROUGH_PILL: ["Meridian Pill", "Foundation Elixir", "Heaven Gate Pill", "Core Nectar"],
-        ItemType.TECHNIQUE: ["Sword", "Dragon", "Thunder", "Shadow", "Blood", "Star", "Void", "Lotus"],
+        ItemType.TECHNIQUE: ["Manual", "Scripture", "Jade Slip", "True Record"],
         ItemType.ARTIFACT: ["Mirror", "Bell", "Pagoda", "Ring", "Needle", "Seal", "Compass"],
         ItemType.MATERIAL: ["Crystal", "Ore", "Herb", "Essence", "Feather", "Scale", "Bone"],
         ItemType.WEAPON: ["Blade", "Sword", "Spear", "Fan", "Bow", "Halberd"],
         ItemType.ARMOR: ["Robe", "Mail", "Mantle", "Bracers", "Crown"],
     }
-
     SUFFIXES = {
         ItemType.CULTIVATION_PILL: ["of Clear Mind", "of Flowing Qi", "of Nine Breaths", "of the Jade Spring"],
         ItemType.BREAKTHROUGH_PILL: ["of Heaven's Gate", "of Stable Foundations", "of the Golden Path", "of Ascension"],
-        ItemType.TECHNIQUE: ["Scripture", "Art", "Method", "Canon", "Mantra", "Sutra"],
+        ItemType.TECHNIQUE: ["of the Hidden Path", "of Ten Thousand Breaths", "of the Silent Dao", "of Returning Light"],
         ItemType.ARTIFACT: ["of Echoing Fate", "of the Hidden Moon", "of Thousand Spirits", "of Returning Light"],
         ItemType.MATERIAL: ["of the Deep Earth", "of Dragon Veins", "of the Astral Sea", "of Pure Yang"],
         ItemType.WEAPON: ["of Thunder", "of Frost", "of Falling Stars", "of the Void", "of Dragon Blood"],
         ItemType.ARMOR: ["of Mountain Breath", "of Silent Waters", "of Phoenix Ash", "of the Iron Body"],
     }
-
     ORIGIN_MASTERS = ["Master Yun", "Immortal Xu", "Sage Lian", "Demon Lord Hei", "Artificer Mo", "Elder Shen"]
     ORIGIN_PLACES = ["Cloudpeak", "the Ruins of Red Lotus Sect", "Nine Rivers Valley", "Starfall Crater", "the Silent Sea"]
-
     TYPE_WEIGHTS = {
-        ItemType.CULTIVATION_PILL: 22,
-        ItemType.BREAKTHROUGH_PILL: 10,
-        ItemType.TECHNIQUE: 12,
-        ItemType.ARTIFACT: 12,
-        ItemType.MATERIAL: 24,
+        ItemType.CULTIVATION_PILL: 18,
+        ItemType.BREAKTHROUGH_PILL: 8,
+        ItemType.TECHNIQUE: 10,
+        ItemType.ARTIFACT: 9,
+        ItemType.MATERIAL: 34,
         ItemType.WEAPON: 12,
-        ItemType.ARMOR: 8,
+        ItemType.ARMOR: 9,
+    }
+
+    NORMAL_RARITY_CAP = {
+        1: ItemRarity.UNCOMMON,
+        2: ItemRarity.RARE,
+        3: ItemRarity.EPIC,
+        4: ItemRarity.LEGENDARY,
+        5: ItemRarity.MYTHIC,
+    }
+    EXCEPTIONAL_RARITY_CAP = {
+        1: ItemRarity.RARE,
+        2: ItemRarity.EPIC,
+        3: ItemRarity.LEGENDARY,
+        4: ItemRarity.MYTHIC,
+        5: ItemRarity.HEAVENLY,
     }
 
     @classmethod
-    def _roll_rarity(cls, luck: float, min_rarity: ItemRarity) -> ItemRarity:
+    def max_rarity_for_stage(cls, stage: int, exceptional: bool = False) -> ItemRarity:
+        table = cls.EXCEPTIONAL_RARITY_CAP if exceptional else cls.NORMAL_RARITY_CAP
+        return table.get(max(1, min(5, int(stage))), ItemRarity.HEAVENLY)
+
+    @classmethod
+    def _roll_rarity(
+        cls,
+        luck: float,
+        min_rarity: ItemRarity,
+        max_rarity: ItemRarity,
+    ) -> ItemRarity:
         luck = max(1.0, min(100.0, float(luck)))
-        rarities = [rarity for rarity in ItemRarity if rarity.rank >= min_rarity.rank]
-        weights: List[float] = []
-
+        if min_rarity.rank > max_rarity.rank:
+            min_rarity = max_rarity
+        rarities = [r for r in ItemRarity if min_rarity.rank <= r.rank <= max_rarity.rank]
         luck_factor = (luck - 50.0) / 50.0
+        weights = []
         for rarity in rarities:
-            # Positive luck raises high-rarity weights; poor luck lowers them.
-            rarity_adjustment = 1.0 + max(0, rarity.rank) * 0.14 * luck_factor
-            weights.append(max(0.001, rarity.weight * max(0.08, rarity_adjustment)))
-
+            rarity_adjustment = 1.0 + rarity.rank * 0.13 * luck_factor
+            # High tiers are deliberately suppressed even inside the allowed gate.
+            gate_suppression = 1.0 / (1.0 + max(0, rarity.rank - 1) * 0.18)
+            weights.append(max(0.001, rarity.weight * max(0.08, rarity_adjustment) * gate_suppression))
         return random.choices(rarities, weights=weights, k=1)[0]
 
     @classmethod
@@ -455,52 +470,42 @@ class ProceduralItemFactory:
         prefix = random.choice(cls.PREFIXES)
         root = random.choice(cls.ROOTS[item_type])
         suffix = random.choice(cls.SUFFIXES[item_type])
-
-        if item_type == ItemType.TECHNIQUE:
-            philosophies = ["Imperial", "Wandering", "Sage", "Demonic", "Warrior", "Monastic"]
-            return f"{random.choice(philosophies)} {prefix} {root} {suffix}"
-
         if rarity.rank >= ItemRarity.EPIC.rank:
-            epithets = ["Heaven-Sundering", "World-Quieting", "Fate-Binding", "Nine-Rebirth", "Dragon-Waking"]
-            return f"{random.choice(epithets)} {root} {suffix}"
-
+            epithet = random.choice(["Heaven-Sundering", "World-Quieting", "Fate-Binding", "Nine-Rebirth", "Dragon-Waking"])
+            return f"{epithet} {root} {suffix}"
         return f"{prefix} {root} {suffix}"
 
     @classmethod
     def _effect_for(cls, item_type: ItemType, rarity: ItemRarity, stage: int) -> tuple[float, str, List[str]]:
         power = rarity.power_multiplier
-        secondary: List[str] = []
-
         if item_type == ItemType.CULTIVATION_PILL:
-            value = min(45.0, 5.0 + 2.0 * power + stage)
+            value = min(32.0, 3.0 + 1.5 * power + stage * 0.8)
             description = f"Immediately gain {value:.1f}% cultivation progress"
         elif item_type == ItemType.BREAKTHROUGH_PILL:
-            value = min(0.40, 0.05 + 0.025 * power)
+            value = min(0.35, 0.04 + 0.022 * power)
             description = f"+{value * 100:.0f}% breakthrough success chance"
-        elif item_type == ItemType.TECHNIQUE:
-            value = min(1.25, 0.04 + 0.018 * power)
-            description = f"Cultivation technique multiplier +{value * 100:.0f}%"
         elif item_type == ItemType.ARTIFACT:
-            value = min(0.50, 0.03 + 0.018 * power)
+            value = min(0.45, 0.025 + 0.016 * power)
             description = f"Passive fortune resonance +{value * 100:.0f}%"
         elif item_type == ItemType.WEAPON:
-            value = 5.0 + 4.0 * power + stage * 2.0
+            value = 4.0 + 3.2 * power + stage * 1.6
             description = f"Weapon power {value:.0f}"
         elif item_type == ItemType.ARMOR:
-            value = 4.0 + 3.5 * power + stage * 2.0
+            value = 4.0 + 2.8 * power + stage * 1.6
             description = f"Defensive power {value:.0f}"
+        elif item_type == ItemType.TECHNIQUE:
+            value = 0.0
+            description = "Contains a complete cultivation technique"
         else:
             value = max(1.0, power)
             description = "A spiritually active crafting material"
 
         extra_count = min(3, max(0, rarity.rank - ItemRarity.UNCOMMON.rank))
-        extra_pool = [
+        pool = [
             "+Qi stability", "+spiritual perception", "+resistance to qi deviation",
             "+fortune while exploring", "+compatibility with formations", "+meridian resilience",
         ]
-        if extra_count:
-            secondary = random.sample(extra_pool, min(extra_count, len(extra_pool)))
-
+        secondary = random.sample(pool, min(extra_count, len(pool))) if extra_count else []
         return round(value, 3), description, secondary
 
     @classmethod
@@ -510,23 +515,51 @@ class ProceduralItemFactory:
         luck: float = 50.0,
         item_type: Optional[ItemType] = None,
         min_rarity: ItemRarity = ItemRarity.COMMON,
+        max_rarity: Optional[ItemRarity] = None,
+        exceptional: bool = False,
+        source: str = "world",
+        preferred_path: Optional[str] = None,
     ) -> Item:
         stage = max(1, int(stage))
         item_type = item_type or cls._roll_type()
-        rarity = cls._roll_rarity(luck, min_rarity)
+        stage_cap = cls.max_rarity_for_stage(stage, exceptional=exceptional)
+        if max_rarity is not None and max_rarity.rank < stage_cap.rank:
+            stage_cap = max_rarity
+        # Pity/guarantees may request a tier that the current realm is not
+        # allowed to produce yet. Clamp the floor to the realm gate instead of
+        # creating an impossible rarity range.
+        effective_min = min_rarity if min_rarity.rank <= stage_cap.rank else stage_cap
+        rarity = cls._roll_rarity(luck, effective_min, stage_cap)
         name = cls._generate_name(item_type, rarity)
         value, effect_description, secondary = cls._effect_for(item_type, rarity, stage)
         unique = rarity.rank >= ItemRarity.EPIC.rank
         stackable = item_type in {
-            ItemType.CULTIVATION_PILL,
-            ItemType.BREAKTHROUGH_PILL,
-            ItemType.MATERIAL,
+            ItemType.CULTIVATION_PILL, ItemType.BREAKTHROUGH_PILL, ItemType.MATERIAL,
         } and not unique
-
         origin = cls._generate_origin(rarity)
-        description = f"{origin} {effect_description}."
+        metadata: Dict = {"source": source}
 
-        return Item(
+        if item_type == ItemType.TECHNIQUE:
+            # Delayed import avoids a module cycle: techniques reuses ItemRarity.
+            from systems.techniques import ProceduralTechniqueFactory
+            technique = ProceduralTechniqueFactory.generate(
+                stage=stage,
+                luck=luck,
+                rarity=rarity,
+                preferred_path=preferred_path,
+            )
+            name = f"{technique.name} — Jade Manual"
+            value = technique.cultivation_bonus
+            effect_description = technique.passive_summary()
+            origin = technique.origin
+            secondary = [
+                f"Path: {', '.join(technique.paths)}",
+                f"{technique.move.name}: power {technique.move.base_power}, Qi {technique.move.qi_cost}",
+            ]
+            metadata["technique"] = technique.to_dict()
+
+        description = f"{origin} {effect_description}."
+        item = Item(
             name=name,
             item_type=item_type,
             rarity=rarity,
@@ -538,17 +571,14 @@ class ProceduralItemFactory:
             secondary_effects=secondary,
             unique=unique,
             stackable=stackable,
+            metadata=metadata,
         )
+        item.record_history(0, "generated", detail=f"source={source}")
+        return item
 
 
 class GachaSystem:
-    """
-    Persistent Heavenly Eye system.
-
-    The Eye opens as an unpredictable world omen. The player cannot spam it or
-    buy extra attempts: after one vision the heavens close again for several
-    game days. Pity survives between openings.
-    """
+    """Persistent, non-spammable Heavenly Eye omen with pity."""
 
     def __init__(self):
         self.pity_counter = 0
@@ -559,12 +589,10 @@ class GachaSystem:
     def initialize_clock(self, current_tick: int = 0) -> None:
         if self.next_available_tick is None and not self._is_ready:
             self.next_available_tick = current_tick + random.randint(
-                HEAVENLY_EYE_INITIAL_MIN_TICKS,
-                HEAVENLY_EYE_INITIAL_MAX_TICKS,
+                HEAVENLY_EYE_INITIAL_MIN_TICKS, HEAVENLY_EYE_INITIAL_MAX_TICKS,
             )
 
     def update(self, current_tick: int) -> bool:
-        """Return True only on the tick when a new omen becomes available."""
         self.initialize_clock(current_tick)
         if self._is_ready:
             return False
@@ -582,16 +610,12 @@ class GachaSystem:
         if self._is_ready:
             return 0
         self.initialize_clock(current_tick)
-        if self.next_available_tick is None:
-            return None
-        return max(0, self.next_available_tick - current_tick)
+        return None if self.next_available_tick is None else max(0, self.next_available_tick - current_tick)
 
     def consume_opportunity(self, current_tick: int) -> None:
-        """Close the Eye and schedule the next hidden heavenly cycle."""
         self._is_ready = False
         self.next_available_tick = current_tick + random.randint(
-            HEAVENLY_EYE_COOLDOWN_MIN_TICKS,
-            HEAVENLY_EYE_COOLDOWN_MAX_TICKS,
+            HEAVENLY_EYE_COOLDOWN_MIN_TICKS, HEAVENLY_EYE_COOLDOWN_MAX_TICKS,
         )
 
     def _minimum_rarity_for_pity(self) -> ItemRarity:
@@ -604,22 +628,25 @@ class GachaSystem:
         return ItemRarity.COMMON
 
     def pull(self, count: int = 1, luck: float = 50.0, stage: int = 1) -> List[Item]:
-        results: List[Item] = []
-
+        results = []
         for _ in range(max(1, count)):
             self.pity_counter += 1
             self.total_pulls += 1
-            minimum = self._minimum_rarity_for_pity()
             item = ProceduralItemFactory.create_random_item(
                 stage=stage,
                 luck=luck,
-                min_rarity=minimum,
+                min_rarity=self._minimum_rarity_for_pity(),
+                exceptional=True,
+                source="heavenly_eye",
             )
             results.append(item)
-
-            if item.rarity.rank >= ItemRarity.EPIC.rank:
+            # Early realms cannot legitimately roll Epic+ even from an omen.
+            # Reaching the highest exceptional tier available to the current
+            # realm therefore satisfies pity without bypassing rarity gates.
+            realm_pity_target = ProceduralItemFactory.max_rarity_for_stage(stage, exceptional=True)
+            reset_rank = min(ItemRarity.EPIC.rank, realm_pity_target.rank)
+            if item.rarity.rank >= reset_rank:
                 self.pity_counter = 0
-
         return results
 
     def pull_with_guarantee(
@@ -629,7 +656,6 @@ class GachaSystem:
         luck: float = 50.0,
         stage: int = 1,
     ) -> tuple[List[Item], int]:
-        """Compatibility wrapper for older callers."""
         self.pity_counter = max(self.pity_counter, pity_counter)
         if self.pity_counter + 1 >= guarantee_threshold:
             self.pity_counter = max(self.pity_counter, 9)
@@ -637,11 +663,9 @@ class GachaSystem:
         return items, self.pity_counter
 
 
-
 def get_item_by_name(name: str) -> Optional[Item]:
     item = ITEMS_DATABASE.get(name)
     return copy.deepcopy(item) if item else None
-
 
 
 def create_random_item(
@@ -649,11 +673,14 @@ def create_random_item(
     stage: int = 1,
     luck: float = 50.0,
     item_type: Optional[ItemType] = None,
+    exceptional: bool = False,
+    source: str = "world",
 ) -> Item:
-    """Public procedural item factory function."""
     return ProceduralItemFactory.create_random_item(
         stage=stage,
         luck=luck,
         item_type=item_type,
         min_rarity=min_rarity,
+        exceptional=exceptional,
+        source=source,
     )

@@ -7,7 +7,13 @@ import uuid
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from systems.random_events import EventImportance, EventType, GameEvent, RandomEventsGenerator, get_events_generator
+from core.config import (
+    EVENT_CHAIN_MAX_ACTIVE,
+    EVENT_CHAIN_MAX_DEPTH,
+    EVENT_CHAIN_MAX_DELAY_TICKS,
+    EVENT_CHAIN_MIN_DELAY_TICKS,
+)
+from systems.random_events import EventType, GameEvent, RandomEventsGenerator, get_events_generator
 
 
 @dataclass
@@ -20,49 +26,35 @@ class ActiveEventChain:
 
 
 class EventChainSystem:
-    """
-    Keeps short causal chains alive over multiple ticks.
-
-    A root event may schedule a consequence 2-6 ticks later. Each consequence
-    explicitly carries a cause and may schedule one more consequence, capped at
-    max_depth so chains cannot grow forever.
-    """
+    """Schedule sparse consequences without turning chains into event spam."""
 
     CHAINABLE_TYPES = {
-        EventType.DISCOVERY,
-        EventType.COMBAT,
-        EventType.SOCIAL,
-        EventType.SECT,
-        EventType.LEGACY,
-        EventType.CULTIVATION,
-        EventType.MISFORTUNE,
-        EventType.OPPORTUNITY,
+        EventType.DISCOVERY, EventType.COMBAT, EventType.SOCIAL, EventType.SECT,
+        EventType.LEGACY, EventType.CULTIVATION, EventType.MISFORTUNE, EventType.OPPORTUNITY,
     }
 
-    def __init__(self, generator: Optional[RandomEventsGenerator] = None, max_depth: int = 5):
+    def __init__(self, generator: Optional[RandomEventsGenerator] = None, max_depth: int = EVENT_CHAIN_MAX_DEPTH):
         self.generator = generator or get_events_generator()
         self.max_depth = max(1, max_depth)
         self.active: Dict[str, ActiveEventChain] = {}
 
     def maybe_start_chain(self, event: GameEvent, current_tick: int) -> bool:
-        if event.event_type not in self.CHAINABLE_TYPES:
-            return False
-        if len(self.active) >= 4:
+        if event.event_type not in self.CHAINABLE_TYPES or len(self.active) >= EVENT_CHAIN_MAX_ACTIVE:
             return False
 
-        chance = 0.20 + event.importance.value * 0.07
-        if random.random() > min(0.62, chance):
+        # Most root events end cleanly. Important events are more likely to echo.
+        chance = min(0.42, 0.08 + event.importance.value * 0.055)
+        if random.random() > chance:
             return False
 
         chain_id = uuid.uuid4().hex[:10]
         event.data["chain_id"] = chain_id
         event.data["chain_depth"] = 0
-        event.data.setdefault("cause", "a prior condition in the world created this opportunity")
         self.active[chain_id] = ActiveEventChain(
             chain_id=chain_id,
             last_event=event,
             depth=0,
-            next_tick=current_tick + random.randint(2, 6),
+            next_tick=current_tick + random.randint(EVENT_CHAIN_MIN_DELAY_TICKS, EVENT_CHAIN_MAX_DELAY_TICKS),
             max_depth=random.randint(2, self.max_depth),
         )
         return True
@@ -77,7 +69,6 @@ class EventChainSystem:
         context: Optional[Dict] = None,
     ) -> List[GameEvent]:
         produced: List[GameEvent] = []
-
         for chain_id, chain in list(self.active.items()):
             if chain.next_tick > current_tick:
                 continue
@@ -102,10 +93,11 @@ class EventChainSystem:
             produced.append(followup)
             chain.last_event = followup
 
-            continuation_chance = max(0.20, 0.68 - chain.depth * 0.11)
+            continuation_chance = max(0.12, 0.48 - chain.depth * 0.10)
             if chain.depth >= chain.max_depth or random.random() > continuation_chance:
                 self.active.pop(chain_id, None)
             else:
-                chain.next_tick = current_tick + random.randint(2, 7)
-
+                chain.next_tick = current_tick + random.randint(
+                    EVENT_CHAIN_MIN_DELAY_TICKS, EVENT_CHAIN_MAX_DELAY_TICKS
+                )
         return produced

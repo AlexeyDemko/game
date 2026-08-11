@@ -398,6 +398,8 @@ class World:
                 'regions': self.regions,
                 'sects': self.sects,
                 'cultivation_system': getattr(engine, 'cultivation_system', None) if engine else None,
+                'engine': engine,
+                'aggressiveness': self.aggressiveness,
             }
             
             # NPC takes action

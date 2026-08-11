@@ -1,9 +1,8 @@
-"""
-Procedural event generation for Heavenly Flow.
+"""Systemic procedural event generation for Heavenly Flow.
 
-Events are assembled from character/world state and procedural item rewards.
-Ordinary cultivation ticks are deliberately excluded: only noticeable changes,
-opportunities, setbacks and discoveries enter the journal.
+Iteration 2 creates a *situation* first and prose second. Combat is not resolved in
+this module: events reference real actors/targets and ask GameEngine/CombatSystem
+to resolve the situation. The same context is carried into causal follow-ups.
 """
 
 from __future__ import annotations
@@ -58,9 +57,7 @@ class GameEvent:
             EventType.MISFORTUNE: "⚠️",
             EventType.OPPORTUNITY: "🌟",
         }.get(self.event_type, "📝")
-        cause = self.data.get("cause")
-        because = f" Because {cause}." if cause else ""
-        return f"[Tick {self.timestamp}] {icon} {self.source}: {self.title} - {self.description}{because}"
+        return f"[Tick {self.timestamp}] {icon} {self.source}: {self.title} - {self.description}"
 
     def to_dict(self) -> Dict:
         return {
@@ -75,7 +72,7 @@ class GameEvent:
 
 
 class RandomEventsGenerator:
-    """Condition-aware procedural event generator."""
+    """Condition-aware root/follow-up event generator."""
 
     BASE_EVENT_CHANCE = 0.07
     EVENT_COOLDOWN_TICKS = 10
@@ -111,16 +108,20 @@ class RandomEventsGenerator:
         current_tick: int,
         context: Optional[Dict] = None,
         force: bool = False,
+        frequency_multiplier: float = 1.0,
+        cooldown_multiplier: float = 1.0,
     ) -> Optional[GameEvent]:
         context = dict(context or {})
         last_tick = self._last_event_tick.get(character_name, -10_000)
-        if not force and current_tick - last_tick < self.EVENT_COOLDOWN_TICKS:
+        cooldown = max(1, round(self.EVENT_COOLDOWN_TICKS * max(0.2, cooldown_multiplier)))
+        if not force and current_tick - last_tick < cooldown:
             return None
 
         luck = max(0.0, min(1.0, character_luck))
         danger = max(1, int(context.get("danger", 5)))
-        chance = self.BASE_EVENT_CHANCE + luck * 0.035 + max(0, danger - 5) * 0.004
-        if not force and random.random() > min(0.16, chance):
+        raw_chance = self.BASE_EVENT_CHANCE + luck * 0.035 + max(0, danger - 5) * 0.004
+        chance = min(0.18, raw_chance * max(0.0, frequency_multiplier))
+        if not force and random.random() > chance:
             return None
 
         event_type = self._select_event_type(character_stage, luck, context)
@@ -147,11 +148,11 @@ class RandomEventsGenerator:
         current_tick: int,
         context: Optional[Dict] = None,
     ) -> Optional[GameEvent]:
-        """Generate a consequence whose type depends on the previous event."""
+        """Generate a consequence that keeps concrete references from its cause."""
         context = dict(context or {})
         followup_map = {
             EventType.DISCOVERY: [EventType.COMBAT, EventType.LEGACY, EventType.OPPORTUNITY],
-            EventType.COMBAT: [EventType.DISCOVERY, EventType.MISFORTUNE, EventType.SOCIAL],
+            EventType.COMBAT: [EventType.SOCIAL, EventType.MISFORTUNE, EventType.DISCOVERY],
             EventType.SOCIAL: [EventType.OPPORTUNITY, EventType.COMBAT, EventType.SECT],
             EventType.OPPORTUNITY: [EventType.LEGACY, EventType.CULTIVATION, EventType.DISCOVERY],
             EventType.LEGACY: [EventType.COMBAT, EventType.CULTIVATION, EventType.OPPORTUNITY],
@@ -163,9 +164,16 @@ class RandomEventsGenerator:
         if not candidates:
             return None
 
+        previous = previous_event.data
+        context.update({
+            "cause": f"consequences of {previous_event.title}",
+            "previous_title": previous_event.title,
+            "chain_object": previous.get("object") or previous.get("reward_item", {}).get("name"),
+            "preferred_target_id": previous.get("target_id") or previous.get("other_character_id"),
+            "preferred_target_name": previous.get("target_name") or previous.get("other_name"),
+            "stakes": previous.get("stakes"),
+        })
         event_type = random.choice(candidates)
-        context["cause"] = f"the earlier event '{previous_event.title}' left unresolved consequences"
-        context["previous_title"] = previous_event.title
         return self._build_event(
             event_type=event_type,
             character_name=character_name,
@@ -180,19 +188,42 @@ class RandomEventsGenerator:
         danger = max(1, int(context.get("danger", 5)))
         qi_density = max(1, int(context.get("qi_density", 5)))
         has_sect = bool(context.get("sect"))
-
         weights = {
-            EventType.DISCOVERY: 22 + luck * 8,
-            EventType.COMBAT: 8 + danger * 2.5,
-            EventType.SOCIAL: 10,
-            EventType.SECT: 9 if has_sect else 2,
-            EventType.LEGACY: 2 + max(0, stage - 2) * 1.5 + luck * 3,
-            EventType.CULTIVATION: 10 + max(0, qi_density - 5) * 2,
-            EventType.MISFORTUNE: 10 + max(0, danger - 5) * 2,
-            EventType.OPPORTUNITY: 7 + luck * 7,
+            EventType.DISCOVERY: 18 + luck * 6,
+            EventType.COMBAT: 8 + danger * 2.2,
+            EventType.SOCIAL: 11,
+            EventType.SECT: 8 if has_sect else 2,
+            EventType.LEGACY: 1.4 + max(0, stage - 2) * 1.2 + luck * 1.5,
+            EventType.CULTIVATION: 9 + max(0, qi_density - 5) * 1.4,
+            EventType.MISFORTUNE: 8 + max(0, danger - 5) * 1.6,
+            EventType.OPPORTUNITY: 5 + luck * 4,
         }
         choices = list(weights)
         return random.choices(choices, weights=[weights[key] for key in choices], k=1)[0]
+
+    def _common_data(self, character_name: str, context: Dict) -> Dict:
+        region = context.get("region_name", "the surrounding region")
+        data = {
+            "actor": character_name,
+            "actor_id": context.get("actor_id"),
+            "location": region,
+            "region": context.get("region"),
+            "region_name": region,
+            "cause": context.get("cause") or "the shifting circumstances of the region",
+            "stakes": context.get("stakes") or "cultivation, safety, or opportunity",
+            "resolution_system": "event",
+            "consequences": [],
+        }
+        return data
+
+    def _choose_nearby_target(self, context: Dict) -> Optional[Dict]:
+        nearby = list(context.get("nearby_npcs") or [])
+        preferred_id = context.get("preferred_target_id")
+        if preferred_id is not None:
+            preferred = next((row for row in nearby if row.get("id") == preferred_id), None)
+            if preferred:
+                return preferred
+        return random.choice(nearby) if nearby else None
 
     def _build_event(
         self,
@@ -205,146 +236,230 @@ class RandomEventsGenerator:
         context: Dict,
     ) -> GameEvent:
         region = context.get("region_name", "the surrounding region")
-        cause = context.get("cause")
-        common_data = {"region": context.get("region"), "region_name": region}
-        if cause:
-            common_data["cause"] = cause
+        common = self._common_data(character_name, context)
 
         if event_type == EventType.DISCOVERY:
-            item = ProceduralItemFactory.create_random_item(stage=stage, luck=luck * 100)
-            locations = ["beneath a split boulder", "inside a collapsed shrine", "under tangled spirit roots", "beside a dried ley-line well"]
+            item = ProceduralItemFactory.create_random_item(
+                stage=stage,
+                luck=luck * 100,
+                source="discovery",
+                preferred_path=context.get("path"),
+            )
+            locations = [
+                "beneath a split boulder", "inside a collapsed shrine",
+                "under tangled spirit roots", "beside a dried ley-line well",
+            ]
+            common.update({
+                "object": item.name,
+                "reward_item": item.to_dict(),
+                "stakes": "whether the spiritual trace hides something worth claiming",
+                "consequences": ["item_acquisition"],
+            })
             return GameEvent(
                 event_type, "Unexpected Find",
-                f"You noticed a hidden spiritual trace {random.choice(locations)} and recovered {item.name}.",
+                f"A faint spiritual trace {random.choice(locations)} in {region} led to {item.name}.",
                 character_name,
-                EventImportance.IMPORTANT if item.rarity.rank >= ItemRarity.EPIC.rank else EventImportance.NORMAL,
-                current_tick,
-                {**common_data, "reward_item": item.to_dict()},
+                EventImportance.IMPORTANT if item.rarity.rank >= ItemRarity.RARE.rank else EventImportance.NORMAL,
+                current_tick, common,
             )
 
         if event_type == EventType.CULTIVATION:
-            if random.random() < 0.82:
-                delta = round(random.uniform(3.0, 7.0) * (0.85 + talent * 0.30), 1)
+            if random.random() < 0.84:
+                delta = round(random.uniform(2.2, 5.5) * (0.85 + talent * 0.30), 1)
+                common.update({
+                    "object": "cultivation insight",
+                    "progress_delta": delta,
+                    "stakes": "a rare moment of comprehension",
+                    "consequences": ["cultivation_gain"],
+                })
                 return GameEvent(
                     event_type, "Sudden Insight",
-                    f"While meditating in {region}, you understood {random.choice(self.INSIGHTS)}. Cultivation surged by {delta}%.",
-                    character_name, EventImportance.IMPORTANT, current_tick,
-                    {**common_data, "progress_delta": delta},
+                    f"Meditation in {region} revealed {random.choice(self.INSIGHTS)}. Cultivation advanced by {delta}%.",
+                    character_name, EventImportance.IMPORTANT, current_tick, common,
                 )
-            delta = -round(random.uniform(2.5, 6.0), 1)
+            delta = -round(random.uniform(2.0, 5.0), 1)
+            common.update({"progress_delta": delta, "consequences": ["cultivation_setback"]})
             return GameEvent(
                 EventType.MISFORTUNE, "Qi Deviation",
-                f"A hidden imbalance erupted during meditation. Your circulation destabilized and cultivation fell by {abs(delta)}%.",
-                character_name, EventImportance.IMPORTANT, current_tick,
-                {**common_data, "progress_delta": delta},
+                f"A hidden imbalance erupted during meditation; cultivation fell by {abs(delta)}%.",
+                character_name, EventImportance.IMPORTANT, current_tick, common,
             )
 
         if event_type == EventType.MISFORTUNE:
-            choices = ["poisonous miasma", "a ruptured ley line", "a backlash of hostile spiritual intent"]
-            progress_loss = -round(random.uniform(2.0, 7.0), 1)
-            hp_loss = -round(random.uniform(3.0, 12.0), 1)
+            problem = random.choice(["poisonous miasma", "a ruptured ley line", "hostile spiritual intent"])
+            progress_loss = -round(random.uniform(1.5, 5.0), 1)
+            hp_loss = -round(random.uniform(3.0, 11.0), 1)
+            common.update({
+                "object": problem,
+                "progress_delta": progress_loss,
+                "hp_delta": hp_loss,
+                "stakes": "escaping without damaging the cultivation foundation",
+                "consequences": ["injury", "cultivation_setback"],
+            })
             return GameEvent(
                 event_type, "Unstable Spiritual Current",
-                f"You were caught in {random.choice(choices)} near {region}. Your foundation shook before you escaped.",
-                character_name, EventImportance.NORMAL, current_tick,
-                {**common_data, "progress_delta": progress_loss, "hp_delta": hp_loss},
+                f"{problem.capitalize()} swept through {region}. You escaped, but not unchanged.",
+                character_name, EventImportance.NORMAL, current_tick, common,
             )
 
         if event_type == EventType.COMBAT:
-            enemy = random.choice(self.BEASTS)
-            win_chance = min(0.90, 0.48 + talent * 0.30 + stage * 0.035)
-            victory = random.random() < win_chance
-            if victory:
-                reward = ProceduralItemFactory.create_random_item(
-                    stage=stage,
-                    luck=min(100, luck * 100 + 8),
-                    item_type=ItemType.MATERIAL if random.random() < 0.65 else None,
-                )
+            nearby_target = self._choose_nearby_target(context)
+            # Real cultivators become more likely in dangerous/aggressive regions or
+            # when a chain explicitly carries the same target forward.
+            prefer_cultivator = nearby_target and (
+                context.get("preferred_target_id") is not None
+                or nearby_target.get("relationship_value", 0) <= -15
+                or random.random() < min(0.52, 0.20 + context.get("danger", 5) * 0.035)
+            )
+            if prefer_cultivator:
+                relationship = nearby_target.get("relationship", "neutral")
+                relationship_value = nearby_target.get("relationship_value", 0)
+                reason = random.choice([
+                    "a dispute over a spiritual trace",
+                    "old hostility that finally broke into violence",
+                    "both sides refusing to yield a valuable route",
+                    "an accusation over ownership of a discovered resource",
+                ])
+                common.update({
+                    "target_id": nearby_target.get("id"),
+                    "other_character_id": nearby_target.get("id"),
+                    "target_name": nearby_target.get("name"),
+                    "relationship": relationship,
+                    "relationship_value": relationship_value,
+                    "opponent_kind": "cultivator",
+                    "resolution_system": "combat",
+                    "cause": context.get("cause") or reason,
+                    "stakes": context.get("chain_object") or "face, resources, and survival",
+                    "object": context.get("chain_object"),
+                    "consequences": ["combat", "relationship_change", "possible_item_transfer"],
+                })
                 return GameEvent(
-                    event_type, "Predator in the Mist",
-                    f"A {enemy} attacked near {region}. You defeated it and recovered {reward.name} from the aftermath.",
-                    character_name, EventImportance.NORMAL, current_tick,
-                    {**common_data, "victory": True, "reward_item": reward.to_dict()},
+                    event_type, "Cultivator Conflict",
+                    f"Tension with {nearby_target.get('name')} in {region} crossed the point where words could settle it.",
+                    character_name, EventImportance.IMPORTANT, current_tick, common,
                 )
-            hp_loss = -round(random.uniform(8.0, 22.0), 1)
+
+            enemy = random.choice(self.BEASTS)
+            common.update({
+                "target_name": enemy,
+                "opponent_kind": "beast",
+                "enemy_name": enemy,
+                "danger": context.get("danger", 5),
+                "resolution_system": "combat",
+                "cause": context.get("cause") or f"a territorial {enemy} sensed spiritual movement",
+                "stakes": "survival and whatever the beast guards",
+                "consequences": ["combat", "injury_or_loot"],
+            })
             return GameEvent(
                 event_type, "Predator in the Mist",
-                f"A {enemy} forced you into a difficult retreat near {region}. You escaped wounded.",
-                character_name, EventImportance.IMPORTANT, current_tick,
-                {**common_data, "victory": False, "hp_delta": hp_loss},
+                f"A {enemy} emerged from the terrain of {region}; retreat was no longer certain.",
+                character_name, EventImportance.IMPORTANT, current_tick, common,
             )
 
         if event_type == EventType.SOCIAL:
-            nearby = list(context.get("nearby_npcs") or [])
-            other_info = random.choice(nearby) if nearby else None
+            other_info = self._choose_nearby_target(context)
             other = other_info.get("name") if other_info else random.choice(self.NAMES)
-            situations = [
-                "shared a warning about a dangerous road",
-                "offered a fragment of local knowledge",
-                "challenged your interpretation of a cultivation principle",
-                "asked for help identifying an old inscription",
-            ]
-            social_data = {**common_data, "other_name": other}
+            situation = random.choice([
+                ("shared a warning about a dangerous road", 4),
+                ("offered a fragment of local knowledge", 5),
+                ("challenged your interpretation of a cultivation principle", -3),
+                ("asked for help identifying an old inscription", 3),
+                ("made a cutting remark about your cultivation path", -8),
+            ])
+            common.update({
+                "target_name": other,
+                "other_name": other,
+                "relationship_delta": situation[1],
+                "relationship_event": "meaningful_encounter",
+                "stakes": "a relationship that may matter years later",
+                "consequences": ["relationship_change"],
+            })
             if other_info and other_info.get("id") is not None:
-                social_data["other_character_id"] = other_info["id"]
-                social_data["other_stage"] = other_info.get("stage")
-                social_data["other_sublevel"] = other_info.get("sublevel")
+                common.update({
+                    "target_id": other_info["id"],
+                    "other_character_id": other_info["id"],
+                    "relationship": other_info.get("relationship", "neutral"),
+                    "relationship_value": other_info.get("relationship_value", 0),
+                })
             return GameEvent(
                 event_type, "A Meaningful Encounter",
-                f"You met {other} in {region}. The cultivator {random.choice(situations)}.",
-                character_name, EventImportance.NORMAL, current_tick,
-                social_data,
+                f"You met {other} in {region}. The cultivator {situation[0]}.",
+                character_name, EventImportance.NORMAL, current_tick, common,
             )
 
         if event_type == EventType.SECT:
             sect = context.get("sect", "a nearby sect")
+            common.update({
+                "object": sect,
+                "stakes": "control of a newly exposed spiritual vein",
+                "consequences": ["sect_tension_seed"],
+            })
             return GameEvent(
                 event_type, "Sect Rumor",
-                f"Disciples of {sect} are gathering after a dispute over a newly discovered spiritual vein in {region}.",
-                character_name, EventImportance.NORMAL, current_tick,
-                {**common_data, "sect": sect},
+                f"Disciples of {sect} are gathering after a dispute over a spiritual vein in {region}.",
+                character_name, EventImportance.NORMAL, current_tick, common,
             )
 
         if event_type == EventType.LEGACY:
             item = ProceduralItemFactory.create_random_item(
                 stage=stage,
-                luck=min(100, luck * 100 + 20),
+                luck=min(100, luck * 100 + 18),
                 min_rarity=ItemRarity.RARE,
+                exceptional=True,
+                source="legacy",
+                preferred_path=context.get("path"),
             )
-            ancestor = random.choice(["Immortal Void", "Sage of Nine Rivers", "the Ashen Sword Monarch", "Lady Starweaver"])
-            delta = round(random.uniform(4.0, 9.0), 1)
+            ancestor = random.choice([
+                "Immortal Void", "Sage of Nine Rivers", "the Ashen Sword Monarch", "Lady Starweaver",
+            ])
+            delta = round(random.uniform(3.0, 7.0), 1)
+            common.update({
+                "object": item.name,
+                "reward_item": item.to_dict(),
+                "progress_delta": delta,
+                "ancestor": ancestor,
+                "stakes": "claiming a fragment of a dead cultivator's inheritance",
+                "consequences": ["item_acquisition", "cultivation_gain", "legacy_seed"],
+            })
             return GameEvent(
                 event_type, "Fragment of an Ancient Legacy",
-                f"A damaged inheritance left by {ancestor} resonated with you. It revealed {item.name} and sharpened your understanding.",
-                character_name, EventImportance.CRITICAL, current_tick,
-                {**common_data, "reward_item": item.to_dict(), "progress_delta": delta, "ancestor": ancestor},
+                f"A damaged inheritance of {ancestor} resonated in {region}, revealing {item.name}.",
+                character_name, EventImportance.CRITICAL, current_tick, common,
             )
 
-        anomaly = random.choice(self.ANOMALIES)
         if event_type == EventType.OPPORTUNITY:
-            if random.random() < 0.55:
+            anomaly = random.choice(self.ANOMALIES)
+            if random.random() < 0.48:
                 item = ProceduralItemFactory.create_random_item(
                     stage=stage,
-                    luck=min(100, luck * 100 + 12),
+                    luck=min(100, luck * 100 + 10),
                     min_rarity=ItemRarity.UNCOMMON,
+                    exceptional=True,
+                    source="qi_anomaly",
+                    preferred_path=context.get("path"),
                 )
+                common.update({
+                    "object": item.name,
+                    "reward_item": item.to_dict(),
+                    "stakes": "reaching the center of a transient Qi anomaly",
+                    "consequences": ["item_acquisition"],
+                })
                 return GameEvent(
                     event_type, "Qi Anomaly",
-                    f"You discovered {anomaly} in {region}. At its center rested {item.name}.",
-                    character_name, EventImportance.IMPORTANT, current_tick,
-                    {**common_data, "reward_item": item.to_dict()},
+                    f"{anomaly.capitalize()} formed in {region}. At its center rested {item.name}.",
+                    character_name, EventImportance.IMPORTANT, current_tick, common,
                 )
-            delta = round(random.uniform(3.0, 8.0), 1)
+            delta = round(random.uniform(2.5, 6.0), 1)
+            common.update({"progress_delta": delta, "object": anomaly, "consequences": ["cultivation_gain"]})
             return GameEvent(
                 event_type, "Qi Anomaly",
-                f"You discovered {anomaly} in {region} and used it to refine your cultivation by {delta}%.",
-                character_name, EventImportance.IMPORTANT, current_tick,
-                {**common_data, "progress_delta": delta},
+                f"{anomaly.capitalize()} formed in {region}; studying it refined cultivation by {delta}%.",
+                character_name, EventImportance.IMPORTANT, current_tick, common,
             )
 
         return GameEvent(
             event_type, "Unrecorded Phenomenon", f"Something unusual occurred in {region}.",
-            character_name, EventImportance.NORMAL, current_tick, common_data,
+            character_name, EventImportance.NORMAL, current_tick, common,
         )
 
 
@@ -362,6 +477,8 @@ def generate_random_event(
     character_luck: float,
     current_tick: int,
     context: Optional[Dict] = None,
+    frequency_multiplier: float = 1.0,
+    cooldown_multiplier: float = 1.0,
 ) -> Optional[GameEvent]:
     return _events_generator.generate_event(
         character_name=character_name,
@@ -370,4 +487,6 @@ def generate_random_event(
         character_luck=character_luck,
         current_tick=current_tick,
         context=context,
+        frequency_multiplier=frequency_multiplier,
+        cooldown_multiplier=cooldown_multiplier,
     )

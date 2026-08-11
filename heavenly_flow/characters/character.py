@@ -1,7 +1,4 @@
-"""
-Base Character class for Heavenly Flow.
-Based on GDD sections 6 (Cultivation) and 8 (NPC System).
-"""
+"""Core character and cultivation model for Heavenly Flow."""
 
 from __future__ import annotations
 
@@ -12,6 +9,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from core.config import (
+    ACTIVE_TECHNIQUE_SLOTS,
     BASE_CULTIVATION_PROGRESS_PER_TICK,
     CULTIVATION_FLOW_MAX,
     CULTIVATION_FLOW_MIN,
@@ -19,6 +17,7 @@ from core.config import (
     CULTIVATION_STAGES,
     CULTIVATION_SUBLEVELS,
 )
+from systems.techniques import Technique
 
 logger = logging.getLogger(__name__)
 
@@ -72,13 +71,6 @@ class CultivationState:
         return self.sublevel >= CULTIVATION_SUBLEVELS and self.stage < len(CULTIVATION_STAGES)
 
     def can_breakthrough(self) -> bool:
-        """
-        A manual breakthrough is available whenever the current sublevel reaches
-        100%. At sublevel 9 the same action advances to the next major realm.
-
-        The old implementation required sublevel 9 before *any* breakthrough,
-        which made levels 1 -> 2 impossible to reach.
-        """
         return self.progress >= 100.0 and not self.is_maximum_realm
 
     def add_progress(self, amount: float) -> float:
@@ -90,22 +82,19 @@ class CultivationState:
         self.progress = max(0.0, min(100.0, value))
 
     def attempt_breakthrough(self) -> tuple[bool, str]:
-        """Simple deterministic fallback; normal gameplay uses CultivationSystem."""
+        """Deterministic fallback. Normal gameplay uses CultivationSystem."""
         if not self.can_breakthrough():
             return False, "Not ready for breakthrough"
-
         if self.sublevel < CULTIVATION_SUBLEVELS:
             self.sublevel += 1
             self.progress = 0.0
             return True, f"Breakthrough successful! Reached {self.get_stage_name()} Level {self.sublevel}"
-
         if self.stage < len(CULTIVATION_STAGES):
             old_stage = self.get_stage_name()
             self.stage += 1
             self.sublevel = 1
             self.progress = 0.0
             return True, f"Major Breakthrough! Advanced from {old_stage} to {self.get_stage_name()}"
-
         return False, "Already at maximum cultivation"
 
 
@@ -136,8 +125,10 @@ class Character:
     personality_traits: List[PersonalityTrait] = field(default_factory=list)
     goals: List[str] = field(default_factory=list)
 
-    # Cultivation flow is a slowly drifting efficiency state. It creates organic
-    # pacing without turning normal hourly cultivation into random setbacks.
+    # Iteration 2: techniques are simulation entities shared by Player and NPC.
+    techniques: List[Technique] = field(default_factory=list)
+    active_technique_ids: List[str] = field(default_factory=list)
+
     cultivation_flow: float = 1.0
     last_cultivation_gain: float = 0.0
 
@@ -146,6 +137,20 @@ class Character:
         self.luck = max(1, min(100, int(self.luck)))
         if self.cultivation.path not in CULTIVATION_PATHS:
             self.cultivation.path = CULTIVATION_PATHS[0]
+
+        # Accept legacy dict techniques when loading older saves/tests.
+        normalized: List[Technique] = []
+        for technique in self.techniques:
+            if isinstance(technique, Technique):
+                normalized.append(technique)
+            elif isinstance(technique, dict):
+                normalized.append(
+                    Technique.from_dict(technique)
+                    if "technique_id" in technique
+                    else Technique.from_legacy_dict(technique)
+                )
+        self.techniques = normalized
+        self._normalize_active_techniques()
 
         if not self.personality_traits and self.char_type != CharacterType.PLAYER:
             self.personality_traits = self._generate_personality()
@@ -163,17 +168,122 @@ class Character:
         ]
         return random.sample(goal_pool, random.randint(1, 3))
 
+    # ------------------------------------------------------------------
+    # Technique model
+    # ------------------------------------------------------------------
+    def add_technique(self, technique: Technique | Dict[str, Any], auto_activate: bool = True) -> Technique:
+        if not isinstance(technique, Technique):
+            technique = (
+                Technique.from_dict(technique)
+                if "technique_id" in technique
+                else Technique.from_legacy_dict(technique)
+            )
+        existing = self.get_technique(technique.technique_id) or self.get_technique_by_name(technique.name)
+        if existing:
+            return existing
+        self.techniques.append(technique)
+        if auto_activate and len(self.active_technique_ids) < ACTIVE_TECHNIQUE_SLOTS:
+            self.activate_technique(technique.technique_id)
+        logger.debug("%s learned technique: %s", self.name, technique.name)
+        return technique
+
+    def has_technique(self, technique_name: str) -> bool:
+        return self.get_technique_by_name(technique_name) is not None
+
+    def get_technique(self, technique_id: str) -> Optional[Technique]:
+        return next((tech for tech in self.techniques if tech.technique_id == technique_id), None)
+
+    def get_technique_by_name(self, name: str) -> Optional[Technique]:
+        return next((tech for tech in self.techniques if tech.name == name), None)
+
+    def _normalize_active_techniques(self) -> None:
+        valid_ids = {tech.technique_id for tech in self.techniques}
+        self.active_technique_ids = [
+            tech_id for tech_id in self.active_technique_ids if tech_id in valid_ids
+        ][:ACTIVE_TECHNIQUE_SLOTS]
+        active_set = set(self.active_technique_ids)
+        for tech in self.techniques:
+            tech.active = tech.technique_id in active_set
+
+    def activate_technique(self, technique_id: str) -> tuple[bool, str]:
+        technique = self.get_technique(technique_id)
+        if not technique:
+            return False, "Technique is unknown."
+        if technique_id in self.active_technique_ids:
+            return True, f"{technique.name} is already active."
+        if len(self.active_technique_ids) >= ACTIVE_TECHNIQUE_SLOTS:
+            return False, f"All {ACTIVE_TECHNIQUE_SLOTS} active technique slots are occupied."
+        self.active_technique_ids.append(technique_id)
+        technique.active = True
+        return True, f"Activated {technique.name}."
+
+    def deactivate_technique(self, technique_id: str) -> tuple[bool, str]:
+        technique = self.get_technique(technique_id)
+        if not technique or technique_id not in self.active_technique_ids:
+            return False, "Technique is not active."
+        self.active_technique_ids.remove(technique_id)
+        technique.active = False
+        return True, f"Deactivated {technique.name}."
+
+    def get_active_techniques(self) -> List[Technique]:
+        active = []
+        for technique_id in self.active_technique_ids:
+            technique = self.get_technique(technique_id)
+            if technique:
+                active.append(technique)
+        return active
+
+    def _technique_path_factor(self, technique: Technique) -> float:
+        return 1.0 if self.cultivation.path in technique.paths else 0.68
+
+    def _technique_build_factor(self, technique: Technique) -> float:
+        """Small systemic synergy/conflict modifier between active techniques."""
+        active_elements = {row.element for row in self.get_active_techniques() if row.technique_id != technique.technique_id}
+        factor = self._technique_path_factor(technique)
+        if technique.synergy_element and technique.synergy_element in active_elements:
+            factor *= 1.12
+        if technique.conflict_element and technique.conflict_element in active_elements:
+            factor *= 0.82
+        return factor
+
+    def get_active_technique_multiplier(self) -> float:
+        bonus = 0.0
+        for technique in self.get_active_techniques():
+            bonus += (
+                technique.cultivation_bonus
+                * technique.mastery_factor
+                * self._technique_build_factor(technique)
+            )
+        # A three-slot early build matters, but must not trivialize cultivation pacing.
+        return min(1.85, 1.0 + bonus)
+
+    def get_active_technique_combat_modifiers(self) -> Dict[str, float]:
+        modifiers = {"attack": 0.0, "defense": 0.0, "speed": 0.0, "qi_efficiency": 0.0}
+        for technique in self.get_active_techniques():
+            factor = technique.mastery_factor * self._technique_build_factor(technique)
+            modifiers["attack"] += technique.attack_bonus * factor
+            modifiers["defense"] += technique.defense_bonus * factor
+            modifiers["speed"] += technique.speed_bonus * factor
+            modifiers["qi_efficiency"] += technique.qi_efficiency * factor
+        return {key: min(0.85, value) for key, value in modifiers.items()}
+
+    def practice_active_techniques(self, amount: float, tick: int = 0, reason: str = "use") -> List[Technique]:
+        leveled: List[Technique] = []
+        if amount <= 0:
+            return leveled
+        for technique in self.get_active_techniques():
+            if technique.practice(amount, tick=tick, reason=reason):
+                leveled.append(technique)
+        return leveled
+
+    # ------------------------------------------------------------------
+    # Cultivation / combat state
+    # ------------------------------------------------------------------
     @property
     def cultivation_speed_multiplier(self) -> float:
-        """Talent matters strongly, but no longer makes early realms race by."""
         return 0.65 + (self.talent / 100.0) * 0.70
 
     def _update_cultivation_flow(self) -> float:
-        """
-        Drift smoothly around equilibrium. This changes the *rate* of normal
-        cultivation, while actual progress loss remains the job of meaningful
-        events such as qi deviation, injuries and failed breakthroughs.
-        """
         luck_bias = (self.luck - 50) / 1000.0
         equilibrium = 1.0 + luck_bias
         mean_reversion = (equilibrium - self.cultivation_flow) * 0.075
@@ -197,18 +307,19 @@ class Character:
     def cultivate(
         self,
         qi_density: int = 5,
-        technique_multiplier: float = 1.0,
+        technique_multiplier: Optional[float] = None,
         bonuses: float = 0.0,
         penalties: float = 0.0,
+        current_tick: int = 0,
     ) -> float:
         if not self.is_alive or self.cultivation.progress >= 100.0:
             self.last_cultivation_gain = 0.0
             return 0.0
 
+        if technique_multiplier is None:
+            technique_multiplier = self.get_active_technique_multiplier()
         flow = self._update_cultivation_flow()
         talent_factor = self.cultivation_speed_multiplier
-        # Qi density is deliberately compressed. A rich region should matter,
-        # but moving from Qi 5 to Qi 9 must not double the entire game's pace.
         qi_factor = max(0.45, 0.72 + 0.056 * qi_density)
         realm_factor = 1.0 / (
             1.0
@@ -229,9 +340,33 @@ class Character:
         )
         actual_progress = self.cultivation.add_progress(requested_progress)
         self.last_cultivation_gain = actual_progress
-
         self.qi = min(self.max_qi, self.qi + max(0.0, actual_progress) * 3.0)
+
+        # Mastery is slow background growth; combat is a faster mastery source.
+        if actual_progress > 0:
+            self.practice_active_techniques(actual_progress * 1.25, tick=current_tick, reason="cultivation")
         return actual_progress
+
+    def get_base_combat_stats(self) -> Dict[str, float]:
+        stage = self.cultivation.stage
+        level = self.cultivation.sublevel
+        path = self.cultivation.path
+        attack = 10.0 + stage * 7.0 + level * 1.5 + self.talent * 0.12
+        defense = 10.0 + stage * 6.0 + level * 1.5 + self.talent * 0.10
+        speed = 10.0 + stage * 2.0 + level * 0.5
+        attack *= {"Sword": 1.20, "Body": 1.00, "Soul": 1.10}.get(path, 1.0)
+        defense *= {"Sword": 0.90, "Body": 1.30, "Soul": 0.80}.get(path, 1.0)
+        speed *= {"Sword": 1.00, "Body": 0.90, "Soul": 1.10}.get(path, 1.0)
+        technique_mods = self.get_active_technique_combat_modifiers()
+        return {
+            "attack": attack * (1.0 + technique_mods["attack"]),
+            "defense": defense * (1.0 + technique_mods["defense"]),
+            "speed": speed * (1.0 + technique_mods["speed"]),
+            "hp": self.max_hp,
+            "qi": self.max_qi,
+            "crit_chance": min(0.32, 0.06 + self.luck / 1000.0),
+            "crit_damage": 1.7,
+        }
 
     def take_damage(self, amount: float) -> float:
         if not self.is_alive:
@@ -278,6 +413,8 @@ class Character:
             "tracked_by_player": self.tracked_by_player,
             "personality": [trait.value for trait in self.personality_traits],
             "goals": list(self.goals),
+            "techniques": [technique.to_dict() for technique in self.techniques],
+            "active_technique_ids": list(self.active_technique_ids),
             "cultivation_flow": self.cultivation_flow,
             "last_cultivation_gain": self.last_cultivation_gain,
         }
@@ -301,6 +438,11 @@ class Character:
             is_alive=data.get("is_alive", True),
             is_fated=data.get("is_fated", False),
             tracked_by_player=data.get("tracked_by_player", False),
+            techniques=[
+                Technique.from_dict(row) if "technique_id" in row else Technique.from_legacy_dict(row)
+                for row in data.get("techniques", [])
+            ],
+            active_technique_ids=list(data.get("active_technique_ids", [])),
             cultivation_flow=float(data.get("cultivation_flow", 1.0)),
             last_cultivation_gain=float(data.get("last_cultivation_gain", 0.0)),
         )
@@ -313,4 +455,5 @@ class Character:
         if "personality" in data:
             char.personality_traits = [PersonalityTrait(value) for value in data["personality"]]
         char.goals = list(data.get("goals", []))
+        char._normalize_active_techniques()
         return char

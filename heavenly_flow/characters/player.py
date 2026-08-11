@@ -1,39 +1,53 @@
-"""
-Player character for Heavenly Flow.
-"""
+"""Player character for Heavenly Flow."""
 
 from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List, Optional
 
-from .character import Character, CharacterType
+from core.config import ACTIVE_TECHNIQUE_SLOTS, PLAYER_INVENTORY_SLOTS
 from systems.items import Inventory, Item, ItemType
+from systems.techniques import Technique
+
+from .character import Character, CharacterType
 
 logger = logging.getLogger(__name__)
 
 
 class Player(Character):
-    """Player-controlled cultivator with inventory, techniques and meta progression."""
+    """Player-controlled cultivator with inventory, equipment and meta progression."""
+
+    EQUIPMENT_SLOTS = ("weapon", "armor", "artifact_1", "artifact_2")
 
     def __init__(self, name: str = "Cultivator", **kwargs):
         super().__init__(name=name, char_type=CharacterType.PLAYER, **kwargs)
 
         self.tracked_npcs: List[int] = []
         self.active_quests: List[Dict[str, Any]] = []
-        self.inventory = Inventory(max_slots=50)
-        self.techniques: List[Dict[str, Any]] = []
+        self.inventory = Inventory(max_slots=PLAYER_INVENTORY_SLOTS)
+
+        self.equipment: Dict[str, Optional[Item]] = {
+            "weapon": None,
+            "armor": None,
+            "artifact_1": None,
+            "artifact_2": None,
+        }
 
         self.dao_points = 0
         self.rebirth_count = 0
-
         self.time_speed = "x1"
         self.auto_cultivate = True
 
-        # Rebirth/temporary modifiers. Engine bonuses can modify these directly.
         self.cultivation_speed_bonus = 0.0
         self.breakthrough_chance_bonus = 0.0
+        self.defense_bonus = 0.0
+        self.sword_damage_bonus = 0.0
+        self.treasure_find_bonus = 0.0
+        self.has_qi_vision = False
 
+    # ------------------------------------------------------------------
+    # Observation / inventory
+    # ------------------------------------------------------------------
     def add_tracked_npc(self, npc_id: int) -> bool:
         from core.config import MAX_TRACKED_NPCS
 
@@ -48,24 +62,16 @@ class Player(Character):
         self.tracked_npcs.remove(npc_id)
         return True
 
-    def add_technique(self, technique: Dict[str, Any]) -> None:
-        self.techniques.append(technique)
-        logger.info("%s learned technique: %s", self.name, technique.get("name", "Unknown"))
-
-    def has_technique(self, technique_name: str) -> bool:
-        return any(technique.get("name") == technique_name for technique in self.techniques)
-
-    def get_active_technique_multiplier(self) -> float:
-        if not self.techniques:
-            return 1.0
-        return float(self.techniques[0].get("multiplier", 1.0))
-
     def add_item(self, item: Item | Dict[str, Any]) -> bool:
-        """Single compatibility entry point for all player item rewards."""
+        """Single typed entry point for every player reward.
+
+        Ordinary loot is DEBUG-level information. The Chronicle is populated by
+        the event that caused the acquisition, not by duplicate console INFO spam.
+        """
         typed_item = item if isinstance(item, Item) else Item.from_dict(item)
         added = self.inventory.add_item(typed_item)
         if added:
-            logger.info("%s obtained: %s", self.name, typed_item)
+            logger.debug("%s obtained: %s", self.name, typed_item)
         else:
             logger.warning("%s could not obtain %s: inventory full", self.name, typed_item.name)
         return added
@@ -77,12 +83,7 @@ class Player(Character):
         return self.inventory.has_item(item_name, quantity)
 
     def use_item(self, item_name: str) -> Optional[Item]:
-        """
-        Use an immediately consumable item.
-
-        Breakthrough pills are intentionally not consumed here: the best suitable
-        pill is consumed automatically only when a breakthrough is actually attempted.
-        """
+        """Consume a pill or study a technique manual."""
         item = self.inventory.get_item(item_name)
         if item is None or not item.can_use_at_stage(self.cultivation.stage):
             return None
@@ -95,51 +96,194 @@ class Player(Character):
 
         if item.item_type == ItemType.TECHNIQUE:
             removed = self.inventory.remove_item(item.name, 1)
-            if removed:
-                self.add_technique({
-                    "name": item.name,
-                    "multiplier": 1.0 + item.effect_value,
-                    "tier": max(1, item.rarity.rank + 1),
-                    "origin": item.origin,
+            if not removed:
+                return None
+
+            payload = removed.metadata.get("technique") if removed.metadata else None
+            if payload:
+                technique = Technique.from_dict(payload)
+            else:
+                # Compatibility for Iteration-1/manual test items.
+                technique = Technique.from_legacy_dict({
+                    "name": removed.name.replace(" — Jade Manual", ""),
+                    "multiplier": 1.0 + max(0.01, removed.effect_value),
+                    "tier": max(1, removed.rarity.rank + 1),
+                    "origin": removed.origin,
+                    "path": self.cultivation.path,
                 })
+            self.add_technique(technique, auto_activate=True)
             return removed
 
         return None
 
+    # ------------------------------------------------------------------
+    # Equipment
+    # ------------------------------------------------------------------
+    def _equipment_slot_for_item(self, item: Item) -> Optional[str]:
+        if item.item_type == ItemType.WEAPON:
+            return "weapon"
+        if item.item_type == ItemType.ARMOR:
+            return "armor"
+        if item.item_type == ItemType.ARTIFACT:
+            if self.equipment["artifact_1"] is None:
+                return "artifact_1"
+            if self.equipment["artifact_2"] is None:
+                return "artifact_2"
+        return None
+
+    def equip_item(self, item_name: str) -> tuple[bool, str]:
+        item = self.inventory.get_item(item_name)
+        if item is None:
+            return False, "Item is not in inventory."
+        if not item.can_use_at_stage(self.cultivation.stage):
+            return False, f"Requires cultivation stage {item.stage_requirement}."
+        if item.item_type not in {ItemType.WEAPON, ItemType.ARMOR, ItemType.ARTIFACT}:
+            return False, "This item cannot be equipped."
+
+        if item.item_type == ItemType.WEAPON and self.equipment["weapon"] is not None:
+            return False, "Weapon slot is occupied. Unequip the current weapon first."
+        if item.item_type == ItemType.ARMOR and self.equipment["armor"] is not None:
+            return False, "Armor slot is occupied. Unequip the current armor first."
+
+        slot = self._equipment_slot_for_item(item)
+        if slot is None:
+            return False, "No compatible equipment slot is free."
+
+        removed = self.inventory.remove_item(item_name, 1)
+        if removed is None:
+            return False, "Failed to remove item from inventory."
+        removed.quantity = 1
+        self.equipment[slot] = removed
+        return True, f"Equipped {removed.name}."
+
+    def unequip_item(self, slot: str) -> tuple[bool, str]:
+        if slot not in self.EQUIPMENT_SLOTS:
+            return False, "Unknown equipment slot."
+        item = self.equipment.get(slot)
+        if item is None:
+            return False, "Equipment slot is empty."
+        if not self.inventory.add_item(item):
+            return False, "Inventory is full."
+        self.equipment[slot] = None
+        return True, f"Unequipped {item.name}."
+
+    # ------------------------------------------------------------------
+    # Transparent derived build stats
+    # ------------------------------------------------------------------
+    def get_derived_stats(self) -> Dict[str, float]:
+        stage = self.cultivation.stage
+        level = self.cultivation.sublevel
+        path = self.cultivation.path
+
+        path_attack = {"Sword": 1.20, "Body": 1.00, "Soul": 1.10}.get(path, 1.0)
+        path_defense = {"Sword": 0.90, "Body": 1.30, "Soul": 0.80}.get(path, 1.0)
+        path_speed = {"Sword": 1.00, "Body": 0.90, "Soul": 1.10}.get(path, 1.0)
+
+        raw_attack = 10.0 + stage * 7.0 + level * 1.5 + self.talent * 0.12
+        raw_defense = 10.0 + stage * 6.0 + level * 1.5 + self.talent * 0.10
+        raw_speed = 10.0 + stage * 2.0 + level * 0.5
+        base_attack = raw_attack * path_attack
+        base_defense = raw_defense * path_defense * (1.0 + self.defense_bonus)
+        base_speed = raw_speed * path_speed
+
+        technique_mods = self.get_active_technique_combat_modifiers()
+        technique_attack = base_attack * technique_mods["attack"]
+        technique_defense = base_defense * technique_mods["defense"]
+        technique_speed = base_speed * technique_mods["speed"]
+
+        weapon = self.equipment.get("weapon")
+        armor = self.equipment.get("armor")
+        artifacts = [
+            item for key, item in self.equipment.items()
+            if key.startswith("artifact_") and item is not None
+        ]
+
+        weapon_power = float(weapon.effect_value) if weapon else 0.0
+        armor_power = float(armor.effect_value) if armor else 0.0
+        fortune_resonance = sum(float(item.effect_value) for item in artifacts)
+
+        attack = base_attack + technique_attack
+        if path == "Sword":
+            attack *= 1.0 + self.sword_damage_bonus
+        attack += weapon_power
+        defense = base_defense + technique_defense + armor_power
+        speed = base_speed + technique_speed
+
+        body = 10.0 + stage * 4.0 + level + self.talent * 0.15
+        soul = 10.0 + stage * 4.0 + level + self.luck * 0.12
+        perception = 15.0 + self.talent * 0.35 + self.luck * 0.18 + fortune_resonance * 30.0
+        treasure_sense = self.luck + self.treasure_find_bonus * 100.0 + fortune_resonance * 100.0
+        cultivation_efficiency = (
+            self.get_active_technique_multiplier()
+            * (1.0 + self.cultivation_speed_bonus)
+            * self.cultivation_flow
+        )
+
+        return {
+            "attack": round(attack, 1),
+            "attack_base": round(base_attack, 1),
+            "attack_technique": round(technique_attack, 1),
+            "attack_equipment": round(weapon_power, 1),
+            "defense": round(defense, 1),
+            "defense_base": round(base_defense, 1),
+            "defense_technique": round(technique_defense, 1),
+            "defense_equipment": round(armor_power, 1),
+            "speed": round(speed, 1),
+            "speed_base": round(base_speed, 1),
+            "speed_technique": round(technique_speed, 1),
+            "body": round(body, 1),
+            "soul": round(soul, 1),
+            "perception": round(perception, 1),
+            "treasure_sense": round(treasure_sense, 1),
+            "fortune_resonance": round(fortune_resonance * 100.0, 1),
+            "cultivation_efficiency": round(cultivation_efficiency * 100.0, 1),
+            "active_techniques": len(self.active_technique_ids),
+            "technique_slots": ACTIVE_TECHNIQUE_SLOTS,
+        }
+
+    def get_base_combat_stats(self) -> Dict[str, float]:
+        stats = self.get_derived_stats()
+        return {
+            "attack": stats["attack"],
+            "defense": stats["defense"],
+            "speed": stats["speed"],
+            "hp": self.max_hp,
+            "qi": self.max_qi,
+            "crit_chance": min(0.35, 0.06 + self.luck / 900.0),
+            "crit_damage": 1.8,
+        }
+
+    # ------------------------------------------------------------------
+    # Cultivation / time / meta
+    # ------------------------------------------------------------------
     def attempt_breakthrough(self, cultivation_system, use_items: bool = True) -> tuple[bool, str]:
-        """Attempt a breakthrough through the shared CultivationSystem."""
         if not self.cultivation.can_breakthrough():
             return False, "Not ready for breakthrough"
 
         pill = self.inventory.get_best_breakthrough_item(self.cultivation.stage) if use_items else None
         item_bonus = pill.effect_value if pill else 0.0
-
         success, message = cultivation_system.attempt_breakthrough(
             self,
             use_items=pill is not None,
             items_bonus=item_bonus,
         )
-
-        # A pill is preparation for the attempt, so it is spent on success or failure.
         if pill is not None:
             self.inventory.remove_item(pill.name, 1)
             message += f" Used {pill.name} (+{pill.effect_value * 100:.0f}%)."
-
         return success, message
 
-    def cultivate_tick(self, qi_density: int = 5) -> float:
+    def cultivate_tick(self, qi_density: int = 5, current_tick: int = 0) -> float:
         if not self.auto_cultivate:
             return 0.0
-
         return self.cultivate(
             qi_density=qi_density,
-            technique_multiplier=self.get_active_technique_multiplier(),
+            technique_multiplier=None,
             bonuses=self.cultivation_speed_bonus,
+            current_tick=current_tick,
         )
 
     def set_time_speed(self, speed: str) -> bool:
         from core.config import TIME_SPEEDS
-
         if speed not in TIME_SPEEDS:
             return False
         self.time_speed = speed
@@ -166,9 +310,16 @@ class Player(Character):
             "rebirth_count": self.rebirth_count,
             "time_speed": self.time_speed,
             "auto_cultivate": self.auto_cultivate,
-            "techniques": list(self.techniques),
             "inventory": self.inventory.to_list(),
+            "equipment": {
+                slot: item.to_dict() if item else None
+                for slot, item in self.equipment.items()
+            },
             "cultivation_speed_bonus": self.cultivation_speed_bonus,
             "breakthrough_chance_bonus": self.breakthrough_chance_bonus,
+            "defense_bonus": self.defense_bonus,
+            "sword_damage_bonus": self.sword_damage_bonus,
+            "treasure_find_bonus": self.treasure_find_bonus,
+            "has_qi_vision": self.has_qi_vision,
         })
         return data

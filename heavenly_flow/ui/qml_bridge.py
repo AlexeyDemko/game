@@ -1,0 +1,575 @@
+"""Qt Quick presentation bridge for Heavenly Flow.
+
+QML receives presentation snapshots only. Every gameplay mutation goes back
+through GameEngine, keeping the Python simulation independent from Qt.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
+
+from core.config import CHRONICLE_VISIBLE_EVENTS, NPC_CHRONICLE_VISIBLE_EVENTS
+from core.time_system import TimeSpeed
+from systems.items import ItemType
+
+
+class GameBridge(QObject):
+    stateChanged = Signal()
+    toastRequested = Signal(str, bool)
+
+    INVENTORY_CATEGORIES = ["All", "Equipment", "Techniques", "Pills", "Artifacts", "Materials", "Other"]
+
+    def __init__(self, engine, parent: Optional[QObject] = None):
+        super().__init__(parent)
+        self.engine = engine
+        self._selected_region_id: Optional[int] = None
+        self._selected_npc_id: Optional[int] = None
+        self._selected_item_name: Optional[str] = None
+        self._inventory_category = "All"
+        if self.engine.player:
+            self._selected_region_id = self.engine.player.region_id
+
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.timeout.connect(self.refresh)
+        self._refresh_timer.start(160)
+
+    @Slot()
+    def refresh(self) -> None:
+        self.stateChanged.emit()
+
+    def _notify(self, message: str, success: bool = True) -> None:
+        self.toastRequested.emit(message, success)
+        self.stateChanged.emit()
+
+    # ------------------------------------------------------------------
+    # Global/world snapshots
+    # ------------------------------------------------------------------
+    @Property("QVariantMap", notify=stateChanged)
+    def gameTime(self) -> dict:
+        info = self.engine.game_time
+        return {
+            "day": int(info.get("day", 0)),
+            "hour": int(info.get("hour", 0)),
+            "tick": int(self.engine.current_tick),
+            "speed": self.engine.time_system.speed.value,
+            "paused": bool(self.engine.time_system.is_paused),
+        }
+
+    @Property("QVariantMap", notify=stateChanged)
+    def worldInfo(self) -> dict:
+        world = self.engine.world
+        if not world:
+            return {}
+        return {
+            "name": world.name,
+            "era": world.era,
+            "seed": world.seed,
+            "qiDensity": world.qi_density,
+            "aggressiveness": world.aggressiveness,
+            "regions": len(world.regions),
+            "sects": len(world.sects),
+            "livingNpcs": sum(1 for npc in world.npcs if npc.is_alive),
+            "knownNpcs": len(self.engine.get_known_npcs()),
+        }
+
+    def _region_positions(self) -> dict[int, tuple[float, float]]:
+        world = self.engine.world
+        if not world or not world.regions:
+            return {}
+        positions = {}
+        for index, region in enumerate(world.regions):
+            angle = -math.pi / 2 + 2 * math.pi * index / max(1, len(world.regions))
+            positions[region.id] = (0.50 + math.cos(angle) * 0.34, 0.50 + math.sin(angle) * 0.31)
+        return positions
+
+    @Property("QVariantList", notify=stateChanged)
+    def regions(self) -> list[dict]:
+        world = self.engine.world
+        if not world:
+            return []
+        positions = self._region_positions()
+        known_ids = {npc.id for npc in self.engine.get_known_npcs()}
+        return [{
+            "id": region.id,
+            "name": region.name,
+            "type": region.type,
+            "element": region.element,
+            "qi": region.qi_density,
+            "danger": region.danger_level,
+            "resources": list(region.resources),
+            "hidden": region.hidden_locations,
+            "connections": list(region.connections),
+            "npcCount": sum(1 for npc in world.npcs if npc.is_alive and npc.region_id == region.id),
+            "knownCount": sum(1 for npc in world.npcs if npc.is_alive and npc.region_id == region.id and npc.id in known_ids),
+            "playerHere": bool(self.engine.player and self.engine.player.region_id == region.id),
+            "selected": region.id == self._selected_region_id,
+            "x": positions.get(region.id, (0.5, 0.5))[0],
+            "y": positions.get(region.id, (0.5, 0.5))[1],
+        } for region in world.regions]
+
+    @Property("QVariantList", notify=stateChanged)
+    def regionConnections(self) -> list[dict]:
+        world = self.engine.world
+        if not world:
+            return []
+        positions = self._region_positions()
+        seen = set()
+        result = []
+        for region in world.regions:
+            for other_id in region.connections:
+                key = tuple(sorted((region.id, int(other_id))))
+                if key in seen or int(other_id) not in positions:
+                    continue
+                seen.add(key)
+                x1, y1 = positions[region.id]
+                x2, y2 = positions[int(other_id)]
+                result.append({"from": region.id, "to": int(other_id), "x1": x1, "y1": y1, "x2": x2, "y2": y2})
+        return result
+
+    @Property("QVariantList", notify=stateChanged)
+    def worldEntities(self) -> list[dict]:
+        world = self.engine.world
+        if not world:
+            return []
+        positions = self._region_positions()
+        known_ids = {npc.id for npc in self.engine.get_known_npcs()}
+        tracked_ids = set(self.engine.player.tracked_npcs) if self.engine.player else set()
+        tick = self.engine.current_tick
+        entities = []
+        for npc in world.npcs:
+            if not npc.is_alive or npc.region_id not in positions:
+                continue
+            rx, ry = positions[npc.region_id]
+            phase = npc.id * 1.77 + tick * 0.035
+            radius = 0.025 + (npc.id % 4) * 0.006
+            entities.append({
+                "id": npc.id,
+                "name": npc.name if npc.id in known_ids else "Unknown cultivator",
+                "known": npc.id in known_ids,
+                "tracked": npc.id in tracked_ids,
+                "fated": bool(npc.is_fated and npc.id in known_ids),
+                "regionId": npc.region_id,
+                "x": max(0.04, min(0.96, rx + math.cos(phase) * radius)),
+                "y": max(0.06, min(0.94, ry + math.sin(phase * 1.13) * radius)),
+            })
+        if self.engine.player and self.engine.player.region_id in positions:
+            x, y = positions[self.engine.player.region_id]
+            entities.append({
+                "id": -1, "name": self.engine.player.name, "known": True, "tracked": True,
+                "fated": True, "player": True, "regionId": self.engine.player.region_id,
+                "x": x - 0.035, "y": y + 0.035,
+            })
+        return entities
+
+    @Property("QVariantMap", notify=stateChanged)
+    def selectedRegion(self) -> dict:
+        world = self.engine.world
+        if not world or self._selected_region_id is None:
+            return {}
+        region = next((row for row in world.regions if row.id == self._selected_region_id), None)
+        if not region:
+            return {}
+        return {
+            "id": region.id, "name": region.name, "type": region.type, "element": region.element,
+            "qi": region.qi_density, "danger": region.danger_level,
+            "resources": ", ".join(region.resources) or "Unknown", "hidden": region.hidden_locations,
+            "connections": ", ".join(self.engine.get_region_name(rid) for rid in region.connections) or "None",
+            "npcCount": sum(1 for npc in world.npcs if npc.is_alive and npc.region_id == region.id),
+            "knownCount": sum(1 for npc in self.engine.get_known_npcs() if npc.is_alive and npc.region_id == region.id),
+            "playerHere": bool(self.engine.player and self.engine.player.region_id == region.id),
+        }
+
+    # ------------------------------------------------------------------
+    # Player/build
+    # ------------------------------------------------------------------
+    @Property("QVariantMap", notify=stateChanged)
+    def player(self) -> dict:
+        player = self.engine.player
+        if not player:
+            return {}
+        pill_bonus = player.inventory.get_breakthrough_bonus(player.cultivation.stage)
+        chance = self.engine.cultivation_system.get_breakthrough_chance(player, pill_bonus) if player.cultivation.can_breakthrough() else 0.0
+        return {
+            "name": player.name, "age": player.age,
+            "realm": player.cultivation.get_stage_name(), "level": player.cultivation.sublevel,
+            "next": player.cultivation.get_next_stage_name(), "progress": round(player.cultivation.progress, 3),
+            "path": player.cultivation.path, "flow": round(player.cultivation_flow, 3),
+            "flowState": player.cultivation_flow_state, "gain": round(player.last_cultivation_gain, 4),
+            "talent": player.talent, "luck": player.luck,
+            "hp": round(player.hp, 1), "maxHp": round(player.max_hp, 1),
+            "qi": round(player.qi, 1), "maxQi": round(player.max_qi, 1),
+            "region": self.engine.get_region_name(player.region_id),
+            "techniqueCount": len(player.techniques), "activeTechniqueCount": len(player.active_technique_ids),
+            "inventorySlots": player.inventory.used_slots, "inventoryMax": player.inventory.max_slots,
+            "breakthroughChance": round(chance * 100.0, 1), "canBreakthrough": player.cultivation.can_breakthrough(),
+            "eyeReady": self.engine.is_heavenly_eye_available(), "eyeStatus": self.engine.heavenly_eye_status(),
+            "pity": self.engine.gacha_system.pity_counter, "daoPoints": player.dao_points, "rebirths": player.rebirth_count,
+        }
+
+    @Property("QVariantList", notify=stateChanged)
+    def playerStats(self) -> list[dict]:
+        player = self.engine.player
+        if not player:
+            return []
+        stats = player.get_derived_stats()
+        pill_bonus = player.inventory.get_breakthrough_bonus(player.cultivation.stage)
+        breakthrough = self.engine.cultivation_system.get_breakthrough_chance(player, pill_bonus) * 100.0 if player.cultivation.can_breakthrough() else 0.0
+        return [
+            {"name": "Talent", "value": f"{player.talent}", "detail": "Innate cultivation potential"},
+            {"name": "Luck", "value": f"{player.luck}", "detail": "Fate and event quality"},
+            {"name": "Body", "value": f"{stats['body']:.1f}", "detail": "Physical foundation"},
+            {"name": "Soul", "value": f"{stats['soul']:.1f}", "detail": "Spiritual resilience"},
+            {"name": "Perception", "value": f"{stats['perception']:.1f}", "detail": "Insight and comprehension"},
+            {"name": "Attack", "value": f"{stats['attack']:.1f}", "detail": f"Base {stats['attack_base']:.1f} + technique {stats['attack_technique']:.1f} + gear {stats['attack_equipment']:.1f}"},
+            {"name": "Defense", "value": f"{stats['defense']:.1f}", "detail": f"Base {stats['defense_base']:.1f} + technique {stats['defense_technique']:.1f} + gear {stats['defense_equipment']:.1f}"},
+            {"name": "Speed", "value": f"{stats['speed']:.1f}", "detail": f"Base {stats['speed_base']:.1f} + technique {stats['speed_technique']:.1f}"},
+            {"name": "Treasure Sense", "value": f"{stats['treasure_sense']:.1f}", "detail": "Luck + artifact resonance"},
+            {"name": "Fortune Resonance", "value": f"{stats['fortune_resonance']:.1f}%", "detail": "Equipped artifacts"},
+            {"name": "Cultivation Efficiency", "value": f"{stats['cultivation_efficiency']:.1f}%", "detail": "Techniques + blessings + Qi flow"},
+            {"name": "Breakthrough", "value": f"{breakthrough:.1f}%" if player.cultivation.can_breakthrough() else "Not ready", "detail": "Includes best usable pill"},
+        ]
+
+    @Property("QVariantList", notify=stateChanged)
+    def equipment(self) -> list[dict]:
+        player = self.engine.player
+        if not player:
+            return []
+        labels = {"weapon": "Weapon", "armor": "Robe / Armor", "artifact_1": "Artifact I", "artifact_2": "Artifact II"}
+        result = []
+        for slot in player.EQUIPMENT_SLOTS:
+            item = player.equipment.get(slot)
+            result.append({
+                "slot": slot, "label": labels[slot], "empty": item is None,
+                "name": item.name if item else "Empty", "rarity": item.rarity.value if item else "",
+                "color": item.rarity.color if item else "#6F7894",
+                "effect": item.effect_description if item else "Equipment slot is empty",
+            })
+        return result
+
+    @Property("QVariantList", notify=stateChanged)
+    def techniques(self) -> list[dict]:
+        player = self.engine.player
+        if not player:
+            return []
+        result = []
+        for technique in player.techniques:
+            move = technique.move
+            result.append({
+                "id": technique.technique_id,
+                "name": technique.name,
+                "rarity": technique.rarity.value,
+                "color": technique.rarity.color,
+                "paths": ", ".join(technique.paths),
+                "element": technique.element,
+                "concept": technique.concept,
+                "philosophy": technique.philosophy,
+                "mastery": technique.mastery,
+                "masteryProgress": round(technique.mastery_progress, 1),
+                "active": technique.technique_id in player.active_technique_ids,
+                "passive": technique.passive_summary(),
+                "move": move.name if move else "No combat form",
+                "moveDetail": f"Power {move.base_power} • Qi {move.qi_cost}" if move else "",
+                "origin": technique.origin,
+                "conflict": technique.conflict_element or "None",
+                "synergy": technique.synergy_element or "None",
+            })
+        result.sort(key=lambda row: (not row["active"], -next(t.rarity.rank for t in player.techniques if t.technique_id == row["id"]), row["name"]))
+        return result
+
+    # ------------------------------------------------------------------
+    # Inventory categories / item lineage
+    # ------------------------------------------------------------------
+    @Property("QVariantList", notify=stateChanged)
+    def inventoryCategories(self) -> list[str]:
+        return list(self.INVENTORY_CATEGORIES)
+
+    @Property(str, notify=stateChanged)
+    def inventoryCategory(self) -> str:
+        return self._inventory_category
+
+    def _item_category(self, item) -> str:
+        if item.item_type in {ItemType.WEAPON, ItemType.ARMOR}:
+            return "Equipment"
+        if item.item_type == ItemType.TECHNIQUE:
+            return "Techniques"
+        if item.item_type in {ItemType.CULTIVATION_PILL, ItemType.BREAKTHROUGH_PILL}:
+            return "Pills"
+        if item.item_type == ItemType.ARTIFACT:
+            return "Artifacts"
+        if item.item_type == ItemType.MATERIAL:
+            return "Materials"
+        return "Other"
+
+    def _item_row(self, item, player) -> dict:
+        usable = item.item_type in {ItemType.CULTIVATION_PILL, ItemType.TECHNIQUE} and item.can_use_at_stage(player.cultivation.stage)
+        equippable = item.item_type in {ItemType.WEAPON, ItemType.ARMOR, ItemType.ARTIFACT} and item.can_use_at_stage(player.cultivation.stage)
+        return {
+            "id": item.item_id,
+            "name": item.name,
+            "category": self._item_category(item),
+            "type": item.item_type.value,
+            "rarity": item.rarity.value,
+            "rarityRank": item.rarity.rank,
+            "color": item.rarity.color,
+            "quantity": item.quantity,
+            "description": item.description,
+            "effect": item.effect_description or "None",
+            "secondary": "\n".join(f"• {effect}" for effect in item.secondary_effects) or "None",
+            "origin": item.origin or "Unknown",
+            "stageRequirement": item.stage_requirement,
+            "usable": usable,
+            "equippable": equippable,
+            "history": "\n".join(
+                f"T{row.get('tick', 0)} • {row.get('type', 'event')} • {row.get('owner') or row.get('detail', '')}"
+                for row in item.history[-8:]
+            ) or "No recorded history yet.",
+        }
+
+    @Property("QVariantList", notify=stateChanged)
+    def inventoryItems(self) -> list[dict]:
+        player = self.engine.player
+        if not player:
+            return []
+        items = list(player.inventory)
+        if self._inventory_category != "All":
+            items = [item for item in items if self._item_category(item) == self._inventory_category]
+        items.sort(key=lambda item: (-item.rarity.rank, item.item_type.value, item.name))
+        return [self._item_row(item, player) for item in items]
+
+    @Property("QVariantMap", notify=stateChanged)
+    def selectedItem(self) -> dict:
+        player = self.engine.player
+        if not player or not self._selected_item_name:
+            return {}
+        item = player.inventory.get_item(self._selected_item_name)
+        return self._item_row(item, player) if item else {}
+
+    @Property("QVariantMap", notify=stateChanged)
+    def inventorySummary(self) -> dict:
+        player = self.engine.player
+        if not player:
+            return {}
+        return {
+            "slots": player.inventory.used_slots,
+            "maxSlots": player.inventory.max_slots,
+            "items": len(player.inventory),
+            "pity": self.engine.gacha_system.pity_counter,
+            "eyeReady": self.engine.is_heavenly_eye_available(),
+            "category": self._inventory_category,
+        }
+
+    # ------------------------------------------------------------------
+    # NPC fates
+    # ------------------------------------------------------------------
+    @Property("QVariantList", notify=stateChanged)
+    def knownNpcs(self) -> list[dict]:
+        player = self.engine.player
+        if not player:
+            return []
+        result = []
+        for npc in self.engine.get_known_npcs():
+            relationship = self.engine.relationship_manager.get_relationship(self.engine.PLAYER_ID, npc.id)
+            result.append({
+                "id": npc.id, "name": npc.name, "realm": npc.cultivation.get_stage_name(),
+                "level": npc.cultivation.sublevel, "progress": round(npc.cultivation.progress, 1),
+                "region": self.engine.get_region_name(npc.region_id), "talent": npc.talent, "luck": npc.luck,
+                "alive": npc.is_alive, "tracked": npc.id in player.tracked_npcs, "fated": bool(npc.is_fated),
+                "relationship": relationship.type.value if relationship else "neutral",
+                "relationshipValue": relationship.value if relationship else 0,
+            })
+        result.sort(key=lambda row: (not row["tracked"], not row["alive"], row["name"]))
+        return result
+
+    @Property("QVariantMap", notify=stateChanged)
+    def selectedNpc(self) -> dict:
+        if self._selected_npc_id is None:
+            return {}
+        npc = self.engine.get_npc_by_id(self._selected_npc_id)
+        if not npc:
+            return {}
+        sect_name = "Unaffiliated"
+        if npc.sect_id and self.engine.world:
+            sect = next((row for row in self.engine.world.sects if row.get("id") == npc.sect_id), None)
+            if sect:
+                sect_name = sect.get("name", sect_name)
+        relationship = self.engine.relationship_manager.get_relationship(self.engine.PLAYER_ID, npc.id)
+        return {
+            "id": npc.id, "name": npc.name, "alive": npc.is_alive,
+            "realm": npc.cultivation.get_stage_name(), "level": npc.cultivation.sublevel,
+            "progress": round(npc.cultivation.progress, 1), "region": self.engine.get_region_name(npc.region_id),
+            "sect": sect_name, "talent": npc.talent, "luck": npc.luck,
+            "traits": ", ".join(trait.value for trait in npc.personality_traits) or "Unknown",
+            "goals": ", ".join(npc.goals) or "Unknown",
+            "action": npc.current_action.value if npc.current_action else "idle",
+            "tracked": bool(self.engine.player and npc.id in self.engine.player.tracked_npcs),
+            "fated": bool(npc.is_fated),
+            "relationship": relationship.type.value if relationship else "neutral",
+            "relationshipValue": relationship.value if relationship else 0,
+            "techniques": ", ".join(t.name for t in npc.get_active_techniques()) or "None active",
+        }
+
+    @Property("QVariantList", notify=stateChanged)
+    def selectedNpcEvents(self) -> list[dict]:
+        if self._selected_npc_id is None:
+            return []
+        events = self.engine.get_npc_events(self._selected_npc_id, NPC_CHRONICLE_VISIBLE_EVENTS)
+        result = []
+        for event in reversed(events):
+            tick = int(event.get("tick", 0))
+            event_type = event.get("type", "event")
+            result.append({
+                "id": event.get("id", 0),
+                "tick": tick,
+                "day": tick // 24 + 1,
+                "hour": tick % 24,
+                "type": event_type,
+                "title": str(event_type).replace("npc_", "").replace("_", " ").title(),
+                "message": event.get("message", ""),
+            })
+        return result
+
+    # ------------------------------------------------------------------
+    # Main Chronicle — larger, fewer, causal cards
+    # ------------------------------------------------------------------
+    def _chronicle_row(self, event: dict) -> dict:
+        payload = event.get("data") or {}
+        # Procedural events are wrapped as GameEvent.to_dict inside engine event data.
+        title = payload.get("title") or str(event.get("type", "event")).replace("_", " ").title()
+        inner = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        cause = inner.get("cause") or ""
+        target = inner.get("target_name") or inner.get("other_name") or ""
+        consequences = inner.get("consequences") or []
+        if isinstance(consequences, str):
+            consequences = [consequences]
+        combat = inner.get("combat") if isinstance(inner, dict) else None
+        combat_preview = ""
+        if isinstance(combat, dict):
+            entries = combat.get("log") or []
+            selected = entries[-4:] if len(entries) > 4 else entries
+            combat_preview = "\n".join(
+                f"T{row.get('turn', '?')}  {row.get('actor', '')} {row.get('action', '')} {row.get('target') or ''} — {row.get('result', '')}"
+                for row in selected
+            )
+        return {
+            "id": event.get("id", 0),
+            "tick": event.get("tick", 0),
+            "day": int(event.get("tick", 0) // 24 + 1),
+            "hour": int(event.get("tick", 0) % 24),
+            "type": event.get("type", "event"),
+            "title": title,
+            "message": event.get("message", ""),
+            "cause": cause,
+            "target": target,
+            "consequences": " • ".join(str(value).replace("_", " ") for value in consequences),
+            "combatPreview": combat_preview,
+            "hasCombat": bool(combat_preview),
+        }
+
+    @Property("QVariantList", notify=stateChanged)
+    def chronicleEvents(self) -> list[dict]:
+        # Newest at the top; cards themselves read naturally top-to-bottom.
+        return [self._chronicle_row(event) for event in reversed(self.engine.get_events(CHRONICLE_VISIBLE_EVENTS))]
+
+    @Property("QVariantList", notify=stateChanged)
+    def sects(self) -> list[dict]:
+        world = self.engine.world
+        if not world:
+            return []
+        result = []
+        for sect in world.sects:
+            result.append({
+                "id": sect.get("id", 0), "name": sect.get("name", "Unknown Sect"),
+                "philosophy": sect.get("philosophy", "Unknown"), "speciality": sect.get("speciality", "Unknown"),
+                "character": sect.get("character", "Neutral"), "region": self.engine.get_region_name(sect.get("region_id", 0)),
+                "reputation": sect.get("reputation", 0), "resources": sect.get("resources_spirit_stones", 0),
+                "members": sum(1 for npc in world.npcs if npc.is_alive and npc.sect_id == sect.get("id")),
+            })
+        return result
+
+    # ------------------------------------------------------------------
+    # QML actions
+    # ------------------------------------------------------------------
+    @Slot(str)
+    def setSpeed(self, speed: str) -> None:
+        speed_map = {"paused": TimeSpeed.PAUSED, "x1": TimeSpeed.X1, "x2": TimeSpeed.X2, "x4": TimeSpeed.X4, "x8": TimeSpeed.X8}
+        if speed in speed_map:
+            self.engine.set_speed(speed_map[speed])
+            self.stateChanged.emit()
+
+    @Slot()
+    def attemptBreakthrough(self) -> None:
+        success, message = self.engine.attempt_player_breakthrough(use_item=True)
+        self._notify(message, success)
+
+    @Slot()
+    def observeFate(self) -> None:
+        items = self.engine.perform_gacha(count=1)
+        if items:
+            self._selected_item_name = items[0].name
+            self._notify(f"The Heavenly Eye revealed {items[0].name}.", True)
+        else:
+            self._notify(self.engine.heavenly_eye_status(), False)
+
+    @Slot(int)
+    def selectRegion(self, region_id: int) -> None:
+        self._selected_region_id = int(region_id)
+        self.stateChanged.emit()
+
+    @Slot(int)
+    def selectNpc(self, npc_id: int) -> None:
+        self._selected_npc_id = int(npc_id)
+        self.stateChanged.emit()
+
+    @Slot()
+    def toggleSelectedNpcTracking(self) -> None:
+        if self._selected_npc_id is None:
+            return
+        tracked = self.engine.toggle_track_npc(self._selected_npc_id)
+        self._notify("Fate is now tracked." if tracked else "Fate removed from tracking.", True)
+
+    @Slot(str)
+    def setInventoryCategory(self, category: str) -> None:
+        if category not in self.INVENTORY_CATEGORIES:
+            return
+        self._inventory_category = category
+        visible_names = {row["name"] for row in self.inventoryItems}
+        if self._selected_item_name not in visible_names:
+            self._selected_item_name = next(iter(visible_names), None)
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def selectItem(self, item_name: str) -> None:
+        self._selected_item_name = item_name
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def useItem(self, item_name: str) -> None:
+        success, message = self.engine.use_player_item(item_name)
+        if success and self._selected_item_name == item_name and not self.engine.player.inventory.get_item(item_name):
+            self._selected_item_name = None
+        self._notify(message, success)
+
+    @Slot(str)
+    def equipItem(self, item_name: str) -> None:
+        success, message = self.engine.equip_player_item(item_name)
+        if success and self._selected_item_name == item_name and not self.engine.player.inventory.get_item(item_name):
+            self._selected_item_name = None
+        self._notify(message, success)
+
+    @Slot(str)
+    def unequipSlot(self, slot: str) -> None:
+        success, message = self.engine.unequip_player_item(slot)
+        self._notify(message, success)
+
+    @Slot(str)
+    def activateTechnique(self, technique_id: str) -> None:
+        success, message = self.engine.activate_player_technique(technique_id)
+        self._notify(message, success)
+
+    @Slot(str)
+    def deactivateTechnique(self, technique_id: str) -> None:
+        success, message = self.engine.deactivate_player_technique(technique_id)
+        self._notify(message, success)

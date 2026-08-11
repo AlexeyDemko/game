@@ -1,30 +1,28 @@
-"""
-Боевая система - расчет силы, логика боя, навыки и артефакты
-GDD: Разделы 8 (Боевая система), 9 (Навыки), 10 (Артефакты)
+"""Structured turn combat for Heavenly Flow.
+
+Combat is resolved entirely in Python. The UI receives CombatOutcome.log and may
+play it back visually, but it never decides damage, death or rewards.
 """
 
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
-from dataclasses import dataclass, field
-import random
-import math
 
-from core.config import Config
 from utils.random_gen import RandomGen
 
 
 class CombatAction(Enum):
-    """Действие в бою"""
-    ATTACK = "Attack"  # Обычная атака
-    DEFEND = "Defend"  # Защита
-    SKILL = "Use Skill"  # Использовать навык
-    ITEM = "Use Item"  # Использовать предмет
-    FLEE = "Flee"  # Попытка бегства
-    SPECIAL = "Special"  # Особое действие (путь культивации)
+    ATTACK = "Attack"
+    DEFEND = "Defend"
+    SKILL = "Use Skill"
+    ITEM = "Use Item"
+    FLEE = "Flee"
+    SPECIAL = "Special"
 
 
 class CombatResult(Enum):
-    """Результат боя"""
     VICTORY = "Victory"
     DEFEAT = "Defeat"
     DRAW = "Draw"
@@ -34,175 +32,121 @@ class CombatResult(Enum):
 
 @dataclass
 class CombatSkill:
-    """Боевой навык"""
     id: int
     name: str
     description: str
-    base_power: int  # Базовая сила
-    qi_cost: int  # Стоимость Ци
-    cooldown: int  # Перезарядка в тиках
+    base_power: int
+    qi_cost: int
+    cooldown: int
     current_cooldown: int = 0
-    mastery: int = 0  # Мастерство 0-100
-    
+    mastery: int = 0  # 0..100, converted from Technique mastery by the engine.
+
     def get_effective_power(self) -> int:
-        """Получить эффективную силу с учетом мастерства"""
-        bonus = self.mastery * 0.5  # +0.5 за каждое очко мастерства
-        return int(self.base_power + bonus)
-    
-    def tick(self):
-        """Уменьшить перезарядку"""
+        return max(1, int(self.base_power * (1.0 + self.mastery / 250.0)))
+
+    def tick(self) -> None:
         if self.current_cooldown > 0:
             self.current_cooldown -= 1
-    
+
     def can_use(self, current_qi: int) -> bool:
-        """Можно ли использовать навык"""
-        return self.current_cooldown == 0 and current_qi >= self.qi_cost
+        return self.current_cooldown <= 0 and current_qi >= self.qi_cost
 
 
 @dataclass
 class CombatItem:
-    """Предмет для боя"""
     id: int
     name: str
-    item_type: str  # "pill", "artifact", "talisman", "weapon"
-    effect_type: str  # "heal", "damage", "buff", "debuff"
-    power: int  # Сила эффекта
-    duration: int = 0  # Длительность в тиках (для баффов)
+    item_type: str
+    effect_type: str
+    power: int
+    duration: int = 0
     quantity: int = 1
 
 
 @dataclass
 class Combatant:
-    """Участник боя"""
     character_id: int
     name: str
-    cultivation_stage: int  # 1-5
-    cultivation_path: str  # "Sword", "Body", "Soul"
-    
-    # Характеристики
+    cultivation_stage: int
+    cultivation_path: str
     max_hp: int
     current_hp: int
     max_qi: int
     current_qi: int
-    
-    # Статы
     attack: int
     defense: int
     speed: int
-    critical_chance: float  # 0.0-1.0
-    critical_damage: float  # множитель (например, 2.0 = 200%)
-    
-    # Навыки и предметы
+    critical_chance: float
+    critical_damage: float
     skills: List[CombatSkill] = field(default_factory=list)
     items: List[CombatItem] = field(default_factory=list)
-    
-    # Баффы/Дебаффы
-    buffs: Dict[str, Tuple[int, int]] = field(default_factory=dict)  # name -> (value, duration)
-    
-    # Состояние
+    buffs: Dict[str, Tuple[int, int]] = field(default_factory=dict)
     is_defending: bool = False
     flee_attempts: int = 0
-    
+
     def get_effective_stat(self, stat_name: str) -> int:
-        """Получить стат с учетом баффов"""
-        base_value = getattr(self, stat_name)
-        
-        buff_bonus = 0
-        for buff_name, (value, duration) in self.buffs.items():
-            if stat_name.lower() in buff_name.lower():
-                buff_bonus += value
-        
-        return base_value + buff_bonus
-    
-    def take_damage(self, damage: int) -> int:
-        """Получить урон, вернуть фактический урон"""
-        # Расчет защиты
-        defense = self.get_effective_stat("defense")
-        actual_damage = max(1, damage - defense // 2)
-        
-        self.current_hp = max(0, self.current_hp - actual_damage)
-        return actual_damage
-    
-    def heal(self, amount: int) -> int:
-        """Полечиться, вернуть фактическое лечение"""
-        old_hp = self.current_hp
-        self.current_hp = min(self.max_hp, self.current_hp + amount)
-        return self.current_hp - old_hp
-    
-    def use_qi(self, amount: int) -> bool:
-        """Использовать Ци"""
-        if self.current_qi >= amount:
-            self.current_qi -= amount
-            return True
-        return False
-    
-    def add_buff(self, name: str, value: int, duration: int):
-        """Добавить бафф"""
-        self.buffs[name] = (value, duration)
-    
-    def tick_buffs(self):
-        """Обновить баффы"""
-        to_remove = []
-        for name, (value, duration) in self.buffs.items():
-            new_duration = duration - 1
-            if new_duration <= 0:
-                to_remove.append(name)
-            else:
-                self.buffs[name] = (value, new_duration)
-        
-        for name in to_remove:
-            del self.buffs[name]
-    
-    def calculate_power(self) -> int:
-        """Рассчитать общую боевую мощь"""
-        base_power = (
-            self.get_effective_stat("attack") * 2 +
-            self.get_effective_stat("defense") +
-            self.get_effective_stat("speed") +
-            self.current_hp +
-            self.current_qi
+        base_value = int(getattr(self, stat_name))
+        bonus = sum(
+            value for buff_name, (value, _duration) in self.buffs.items()
+            if stat_name.lower() in buff_name.lower()
         )
-        
-        # Бонус от стадии культивации
-        stage_bonus = self.cultivation_stage * 50
-        
-        # Бонус от навыков
-        skill_bonus = sum(s.get_effective_power() for s in self.skills if s.can_use(self.current_qi))
-        
-        # Бонус от пути культивации
-        path_multipliers = {
-            "Sword": 1.2,  # Больше урона
-            "Body": 1.1,   # Больше здоровья
-            "Soul": 1.15,  # Больше Ци
-        }
-        multiplier = path_multipliers.get(self.cultivation_path, 1.0)
-        
-        return int((base_power + stage_bonus + skill_bonus) * multiplier)
-    
-    def choose_action(self, opponent: 'Combatant') -> Tuple[CombatAction, Optional[object]]:
-        """Выбрать действие в бою (простой AI)"""
-        # Если мало здоровья - защита или побег
-        if self.current_hp < self.max_hp * 0.2:
-            if self.flee_attempts < 3:
-                self.flee_attempts += 1
-                return (CombatAction.FLEE, None)
+        return max(0, base_value + bonus)
+
+    def take_damage(self, damage: int) -> int:
+        """Apply already-mitigated damage exactly once."""
+        actual = min(max(0, int(damage)), self.current_hp)
+        self.current_hp -= actual
+        return actual
+
+    def heal(self, amount: int) -> int:
+        old = self.current_hp
+        self.current_hp = min(self.max_hp, self.current_hp + max(0, int(amount)))
+        return self.current_hp - old
+
+    def use_qi(self, amount: int) -> bool:
+        if self.current_qi < amount:
+            return False
+        self.current_qi -= amount
+        return True
+
+    def add_buff(self, name: str, value: int, duration: int) -> None:
+        self.buffs[name] = (value, duration)
+
+    def tick_buffs(self) -> None:
+        expired = []
+        for name, (value, duration) in list(self.buffs.items()):
+            duration -= 1
+            if duration <= 0:
+                expired.append(name)
             else:
-                self.is_defending = True
-                return (CombatAction.DEFEND, None)
-        
-        # Если есть доступный навык - использовать
-        for skill in self.skills:
-            if skill.can_use(self.current_qi):
-                return (CombatAction.SKILL, skill)
-        
-        # Иначе обычная атака
-        self.is_defending = False
-        return (CombatAction.ATTACK, None)
+                self.buffs[name] = (value, duration)
+        for name in expired:
+            self.buffs.pop(name, None)
+
+    def calculate_power(self) -> int:
+        skill_power = sum(skill.get_effective_power() for skill in self.skills)
+        return int(
+            self.attack * 2 + self.defense * 1.4 + self.speed
+            + self.max_hp * 0.55 + self.max_qi * 0.35 + skill_power * 0.45
+        )
+
+    def choose_action(self, opponent: "Combatant") -> Tuple[CombatAction, Optional[object]]:
+        hp_ratio = self.current_hp / max(1, self.max_hp)
+        if hp_ratio < 0.18 and self.flee_attempts < 2:
+            self.flee_attempts += 1
+            return CombatAction.FLEE, None
+        if hp_ratio < 0.30 and self.flee_attempts >= 2:
+            return CombatAction.DEFEND, None
+
+        usable = [skill for skill in self.skills if skill.can_use(self.current_qi)]
+        if usable:
+            # Prefer the strongest available technique rather than always list order.
+            return CombatAction.SKILL, max(usable, key=lambda skill: skill.get_effective_power())
+        return CombatAction.ATTACK, None
 
 
 @dataclass
 class CombatLogEntry:
-    """Запись в журнале боя"""
     turn: int
     actor: str
     action: str
@@ -210,283 +154,195 @@ class CombatLogEntry:
     result: str
     damage: int = 0
 
+    def to_dict(self) -> Dict:
+        return {
+            "turn": self.turn,
+            "actor": self.actor,
+            "action": self.action,
+            "target": self.target,
+            "result": self.result,
+            "damage": self.damage,
+        }
+
 
 @dataclass
 class CombatOutcome:
-    """Результат боя"""
-    winner: Optional[int]  # character_id победителя, None для ничьей
+    winner: Optional[int]
     result_type: CombatResult
     turns: int
     log: List[CombatLogEntry] = field(default_factory=list)
-    
-    # Награды/Потери
-    experience_gained: Dict[int, int] = field(default_factory=dict)  # character_id -> exp
-    items_dropped: List[int] = field(default_factory=list)  # item_ids
-    casualties: List[int] = field(default_factory=list)  # character_ids погибших
+    experience_gained: Dict[int, int] = field(default_factory=dict)
+    items_dropped: List[int] = field(default_factory=list)
+    casualties: List[int] = field(default_factory=list)
+    escaped: List[int] = field(default_factory=list)
+
+    def to_dict(self) -> Dict:
+        return {
+            "winner": self.winner,
+            "result": self.result_type.value,
+            "turns": self.turns,
+            "log": [entry.to_dict() for entry in self.log],
+            "casualties": list(self.casualties),
+            "escaped": list(self.escaped),
+        }
 
 
 class CombatSystem:
-    """Система боя"""
-    
+    """Small deterministic-enough combat resolver for 1v1 and future group fights."""
+
     def __init__(self, rng: RandomGen):
         self.rng = rng
-        self.combat_log: List[CombatLogEntry] = []
-    
+
     def create_combatant(
         self,
         character_id: int,
         name: str,
         cultivation_stage: int,
         cultivation_path: str,
-        base_stats: Dict[str, int],
-        skills: List[CombatSkill] = None,
-        items: List[CombatItem] = None
+        base_stats: Dict[str, float],
+        skills: Optional[List[CombatSkill]] = None,
+        items: Optional[List[CombatItem]] = None,
     ) -> Combatant:
-        """Создать участника боя"""
-        # Базовые статы умножаются на стадию культивации
-        stage_mult = 1 + (cultivation_stage - 1) * 0.3
-        
-        combatant = Combatant(
+        # base_stats supplied by Character/Player are already realm-aware.
+        max_hp = max(1, int(base_stats.get("hp", 100)))
+        max_qi = max(0, int(base_stats.get("qi", 50)))
+        return Combatant(
             character_id=character_id,
             name=name,
             cultivation_stage=cultivation_stage,
             cultivation_path=cultivation_path,
-            max_hp=int(base_stats.get("hp", 100) * stage_mult),
-            current_hp=int(base_stats.get("hp", 100) * stage_mult),
-            max_qi=int(base_stats.get("qi", 50) * stage_mult),
-            current_qi=int(base_stats.get("qi", 50) * stage_mult),
-            attack=int(base_stats.get("attack", 20) * stage_mult),
-            defense=int(base_stats.get("defense", 10) * stage_mult),
-            speed=int(base_stats.get("speed", 15) * stage_mult),
-            critical_chance=base_stats.get("crit_chance", 0.1),
-            critical_damage=base_stats.get("crit_damage", 2.0),
-            skills=skills or [],
-            items=items or []
+            max_hp=max_hp,
+            current_hp=max_hp,
+            max_qi=max_qi,
+            current_qi=max_qi,
+            attack=max(1, int(base_stats.get("attack", 20))),
+            defense=max(0, int(base_stats.get("defense", 10))),
+            speed=max(1, int(base_stats.get("speed", 15))),
+            critical_chance=max(0.0, min(0.65, float(base_stats.get("crit_chance", 0.10)))),
+            critical_damage=max(1.1, float(base_stats.get("crit_damage", 1.8))),
+            skills=list(skills or []),
+            items=list(items or []),
         )
-        
-        return combatant
-    
+
     def calculate_damage(
         self,
         attacker: Combatant,
         defender: Combatant,
-        skill: Optional[CombatSkill] = None
-    ) -> int:
-        """Рассчитать урон"""
-        # Базовый урон от атаки
+        skill: Optional[CombatSkill] = None,
+    ) -> tuple[int, bool]:
         attack = attacker.get_effective_stat("attack")
         defense = defender.get_effective_stat("defense")
-        
         if skill:
-            base_damage = skill.get_effective_power()
+            # Skills combine personal attack and technique power so a technique
+            # remains meaningful as realms grow.
+            raw = attack * 0.62 + skill.get_effective_power()
         else:
-            base_damage = attack
-        
-        # Модификатор защиты
-        defense_reduction = defense / (defense + 100)  # Формула diminishing returns
-        damage = base_damage * (1 - defense_reduction)
-        
-        # Критический удар
-        is_critical = self.rng.random() < attacker.critical_chance
-        if is_critical:
+            raw = attack
+
+        mitigation = defense / (defense + 75.0)
+        damage = raw * (1.0 - mitigation)
+        critical = self.rng.random() < attacker.critical_chance
+        if critical:
             damage *= attacker.critical_damage
-        
-        # Модификатор защиты (если защищается)
         if defender.is_defending:
-            damage *= 0.5
-        
-        # Разброс +/- 10%
-        variance = 0.9 + self.rng.random() * 0.2
-        damage *= variance
-        
-        return max(1, int(damage))
-    
+            damage *= 0.58
+        damage *= 0.90 + self.rng.random() * 0.20
+        return max(1, int(round(damage))), critical
+
     def attempt_flee(self, fleeing: Combatant, pursuer: Combatant) -> bool:
-        """Попытка бегства"""
         speed_diff = fleeing.get_effective_stat("speed") - pursuer.get_effective_stat("speed")
-        base_chance = 0.3 + (speed_diff / 100)  # Базовый шанс 30% + разница скорости
-        
-        # Увеличивается с каждой попыткой
-        base_chance += fleeing.flee_attempts * 0.1
-        
-        return self.rng.random() < base_chance
-    
+        chance = 0.24 + speed_diff / 120.0 + fleeing.flee_attempts * 0.12
+        return self.rng.random() < max(0.08, min(0.82, chance))
+
     def execute_battle(
         self,
         combatants: List[Combatant],
         team1_ids: List[int],
         team2_ids: List[int],
-        max_turns: int = 50
-    ) -> CombatResult:
-        """Провести бой"""
-        # Создание словаря combatants по ID
-        combatant_map = {c.character_id: c for c in combatants}
-        
-        team1 = [combatant_map[id] for id in team1_ids if id in combatant_map]
-        team2 = [combatant_map[id] for id in team2_ids if id in combatant_map]
-        
+        max_turns: int = 40,
+    ) -> CombatOutcome:
+        combatant_map = {combatant.character_id: combatant for combatant in combatants}
+        team1 = [combatant_map[cid] for cid in team1_ids if cid in combatant_map]
+        team2 = [combatant_map[cid] for cid in team2_ids if cid in combatant_map]
         log: List[CombatLogEntry] = []
-        turn = 0
-        casualties = []
-        
-        while turn < max_turns:
-            turn += 1
-            
-            # Проверка условия победы
-            team1_alive = [c for c in team1 if c.current_hp > 0]
-            team2_alive = [c for c in team2 if c.current_hp > 0]
-            
+        casualties: List[int] = []
+        escaped: List[int] = []
+
+        def active(team: List[Combatant]) -> List[Combatant]:
+            return [c for c in team if c.current_hp > 0 and c.character_id not in escaped]
+
+        for turn in range(1, max_turns + 1):
+            team1_alive = active(team1)
+            team2_alive = active(team2)
             if not team2_alive:
-                # Team 1 победила
-                winner_id = team1_alive[0].character_id if team1_alive else None
-                exp_gain = self._calculate_experience(team2, team1_alive)
-                return CombatOutcome(
-                    winner=winner_id,
-                    result_type=CombatResult.VICTORY,
-                    turns=turn,
-                    log=log,
-                    experience_gained=exp_gain,
-                    casualties=casualties
-                )
-            
+                winner = team1_alive[0].character_id if team1_alive else None
+                result = CombatResult.FLED if escaped and not casualties else CombatResult.VICTORY
+                return CombatOutcome(winner, result, turn, log, casualties=casualties, escaped=escaped)
             if not team1_alive:
-                # Team 2 победила
-                winner_id = team2_alive[0].character_id if team2_alive else None
-                exp_gain = self._calculate_experience(team1, team2_alive)
-                return CombatOutcome(
-                    winner=winner_id,
-                    result_type=CombatResult.DEFEAT,
-                    turns=turn,
-                    log=log,
-                    experience_gained=exp_gain,
-                    casualties=casualties
-                )
-            
-            # Ход каждого живого участника (упрощенно - по очереди)
-            all_alive = team1_alive + team2_alive
-            all_alive.sort(key=lambda c: c.get_effective_stat("speed"), reverse=True)
-            
-            for combatant in all_alive:
-                if combatant.current_hp <= 0:
+                winner = team2_alive[0].character_id if team2_alive else None
+                result = CombatResult.FLED if escaped and not casualties else CombatResult.DEFEAT
+                return CombatOutcome(winner, result, turn, log, casualties=casualties, escaped=escaped)
+
+            actors = team1_alive + team2_alive
+            actors.sort(key=lambda c: c.get_effective_stat("speed"), reverse=True)
+            for actor in actors:
+                if actor.current_hp <= 0 or actor.character_id in escaped:
                     continue
-                
-                # Выбор цели из противоположной команды
-                if combatant in team1_alive:
-                    targets = [c for c in team2 if c.current_hp > 0]
-                else:
-                    targets = [c for c in team1 if c.current_hp > 0]
-                
-                if not targets:
-                    continue
-                
-                target = self.rng.choice(targets)
-                action, param = combatant.choose_action(target)
-                
-                # Выполнение действия
-                if action == CombatAction.ATTACK:
-                    damage = self.calculate_damage(combatant, target)
-                    actual_damage = target.take_damage(damage)
-                    
-                    entry = CombatLogEntry(
-                        turn=turn,
-                        actor=combatant.name,
-                        action="attacks",
-                        target=target.name,
-                        result=f"deals {actual_damage} damage",
-                        damage=actual_damage
-                    )
-                    log.append(entry)
-                    
-                    if target.current_hp <= 0:
-                        casualties.append(target.character_id)
-                
+                enemies = active(team2 if actor in team1 else team1)
+                if not enemies:
+                    break
+                target = self.rng.choice(enemies)
+                action, parameter = actor.choose_action(target)
+
+                if action == CombatAction.FLEE:
+                    if self.attempt_flee(actor, target):
+                        escaped.append(actor.character_id)
+                        log.append(CombatLogEntry(turn, actor.name, "flees", None, "successfully escaped"))
+                        continue
+                    log.append(CombatLogEntry(turn, actor.name, "tries to flee", None, "failed to escape"))
+
                 elif action == CombatAction.DEFEND:
-                    combatant.is_defending = True
-                    entry = CombatLogEntry(
-                        turn=turn,
-                        actor=combatant.name,
-                        action="defends",
-                        target=None,
-                        result="takes defensive stance"
-                    )
-                    log.append(entry)
-                
-                elif action == CombatAction.SKILL and param:
-                    skill = param
-                    if combatant.use_qi(skill.qi_cost):
-                        damage = self.calculate_damage(combatant, target, skill)
-                        actual_damage = target.take_damage(damage)
-                        skill.current_cooldown = skill.cooldown
-                        
-                        entry = CombatLogEntry(
-                            turn=turn,
-                            actor=combatant.name,
-                            action=f"uses {skill.name}",
-                            target=target.name,
-                            result=f"deals {actual_damage} damage",
-                            damage=actual_damage
-                        )
-                        log.append(entry)
-                        
-                        if target.current_hp <= 0:
-                            casualties.append(target.character_id)
-                
-                elif action == CombatAction.FLEE:
-                    if len(targets) == 1:
-                        pursuer = targets[0]
-                        if self.attempt_flee(combatant, pursuer):
-                            combatant.current_hp = 0  # Помечаем как выбывшего
-                            entry = CombatLogEntry(
-                                turn=turn,
-                                actor=combatant.name,
-                                action="flees",
-                                target=None,
-                                result="successfully escaped"
-                            )
-                            log.append(entry)
-                        else:
-                            entry = CombatLogEntry(
-                                turn=turn,
-                                actor=combatant.name,
-                                action="tries to flee",
-                                target=None,
-                                result="failed to escape"
-                            )
-                            log.append(entry)
-                
-                # Обновление баффов
-                combatant.tick_buffs()
-                for skill in combatant.skills:
-                    skill.tick()
-        
-        # Ничья по времени
-        return CombatOutcome(
-            winner=None,
-            result_type=CombatResult.DRAW,
-            turns=turn,
-            log=log,
-            casualties=casualties
-        )
-    
-    def _calculate_experience(
-        self,
-        defeated: List[Combatant],
-        victors: List[Combatant]
-    ) -> Dict[int, int]:
-        """Рассчитать опыт для победителей"""
-        total_exp = sum(c.cultivation_stage * 100 for c in defeated)
-        exp_per_victor = total_exp // len(victors) if victors else 0
-        
-        return {v.character_id: exp_per_victor for v in victors}
-    
-    def resolve_duel(
-        self,
-        combatant1: Combatant,
-        combatant2: Combatant
-    ) -> CombatResult:
-        """Быстрое разрешение дуэли (1 на 1)"""
+                    actor.is_defending = True
+                    log.append(CombatLogEntry(turn, actor.name, "defends", None, "steadies their stance"))
+
+                elif action in {CombatAction.ATTACK, CombatAction.SKILL}:
+                    skill = parameter if action == CombatAction.SKILL else None
+                    if skill and not actor.use_qi(skill.qi_cost):
+                        skill = None
+                    damage, critical = self.calculate_damage(actor, target, skill)
+                    actual = target.take_damage(damage)
+                    if skill:
+                        skill.current_cooldown = max(1, skill.cooldown)
+                        action_text = f"uses {skill.name}"
+                    else:
+                        action_text = "attacks"
+                    result_text = f"deals {actual} damage" + (" — CRITICAL" if critical else "")
+                    log.append(CombatLogEntry(turn, actor.name, action_text, target.name, result_text, actual))
+                    if target.current_hp <= 0 and target.character_id not in casualties:
+                        casualties.append(target.character_id)
+                        log.append(CombatLogEntry(turn, target.name, "falls", None, "can no longer continue"))
+
+                for combatant in combatants:
+                    combatant.is_defending = False
+                    combatant.tick_buffs()
+                    for skill in combatant.skills:
+                        skill.tick()
+
+        team1_alive = active(team1)
+        team2_alive = active(team2)
+        power1 = sum(c.current_hp + c.current_qi * 0.25 for c in team1_alive)
+        power2 = sum(c.current_hp + c.current_qi * 0.25 for c in team2_alive)
+        if abs(power1 - power2) < 1:
+            winner = None
+        elif power1 > power2:
+            winner = team1_alive[0].character_id if team1_alive else None
+        else:
+            winner = team2_alive[0].character_id if team2_alive else None
+        return CombatOutcome(winner, CombatResult.DRAW, max_turns, log, casualties=casualties, escaped=escaped)
+
+    def resolve_duel(self, combatant1: Combatant, combatant2: Combatant) -> CombatOutcome:
         return self.execute_battle(
             combatants=[combatant1, combatant2],
             team1_ids=[combatant1.character_id],
-            team2_ids=[combatant2.character_id]
+            team2_ids=[combatant2.character_id],
         )
