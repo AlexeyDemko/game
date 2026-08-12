@@ -40,6 +40,7 @@ class Relationship:
     value: int = 0  # -100 to +100 (GDD 9.2)
     history: List[Dict[str, Any]] = field(default_factory=list)
     obligations: List[Dict[str, Any]] = field(default_factory=list)
+    memories: List[Dict[str, Any]] = field(default_factory=list)
     
     def add_event(self, event: Dict[str, Any]) -> None:
         """Record an event that affected this relationship."""
@@ -52,6 +53,16 @@ class Relationship:
         # Update type based on value
         self._update_type_from_value()
     
+    def add_memory(self, memory_type: str, detail: str = "", weight: int = 1) -> None:
+        self.memories.append({"type": memory_type, "detail": detail, "weight": int(weight)})
+        self.memories = self.memories[-12:]
+
+    @property
+    def strongest_memory(self) -> Optional[Dict[str, Any]]:
+        if not self.memories:
+            return None
+        return max(self.memories, key=lambda row: abs(int(row.get("weight", 1))))
+
     def _update_type_from_value(self) -> None:
         """Update relationship type based on current value."""
         if self.value >= 80:
@@ -75,7 +86,8 @@ class Relationship:
             'type': self.type.value,
             'value': self.value,
             'history_length': len(self.history),
-            'obligations_count': len(self.obligations)
+            'obligations_count': len(self.obligations),
+            'memories': list(self.memories),
         }
 
 
@@ -153,11 +165,30 @@ class RelationshipManager:
         }
         
         rel.add_event(event)
+        memory_map = {
+            "save_life": ("rescue", 5),
+            "help_in_need": ("debt", 3),
+            "gift": ("gift", 2),
+            "betrayal": ("betrayal", -7),
+            "violent_conflict": ("blood_feud", -4),
+            "murder": ("murder", -9),
+            "teach": ("inheritance", 4),
+            "fight_together": ("shared_battle", 4),
+            "insult": ("humiliation", -3),
+        }
+        if event_type in memory_map:
+            memory_type, weight = memory_map[event_type]
+            rel.add_memory(memory_type, event_type.replace("_", " "), weight)
         
         logger.debug(f"Relationship {char_a_id} <-> {char_b_id}: {event_type} ({value_change:+d}) → {rel.value}")
         
         return rel
     
+    def clear_character(self, char_id: int) -> None:
+        """Remove one incarnation's direct relationships while preserving the world graph."""
+        for key in [key for key in self.relationships if int(char_id) in key]:
+            self.relationships.pop(key, None)
+
     def get_relationship_value(self, char_a_id: int, char_b_id: int) -> int:
         """Get numeric relationship value (-100 to 100)."""
         rel = self.get_relationship(char_a_id, char_b_id)

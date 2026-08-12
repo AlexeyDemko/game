@@ -5,6 +5,7 @@ import "../components"
 
 Item {
     id: root
+    signal battleRequested(int battleId)
 
     GlassPanel {
         anchors.fill: parent
@@ -30,6 +31,40 @@ Item {
                 font.pixelSize: 10
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+            }
+
+            Rectangle {
+                visible: gameBridge.pastIncarnations.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 112 : 0
+                radius: 10
+                color: "#101a2d"
+                border.color: "#3a3651"
+
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 10; spacing: 10
+                    Text { text: "PAST
+LIVES"; color: "#a58bbf"; font.pixelSize: 9; font.bold: true; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 52 }
+                    ListView {
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        orientation: ListView.Horizontal
+                        spacing: 8; clip: true
+                        model: gameBridge.pastIncarnations
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: 230; height: 88; radius: 8
+                            color: "#151e34"; border.color: "#4a4260"
+                            Column {
+                                anchors.fill: parent; anchors.margins: 9; spacing: 3
+                                Text { width: parent.width; text: modelData.name || "Previous incarnation"; color: "#e1d8ea"; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight }
+                                Text { width: parent.width; text: (modelData.realm || "Unknown realm") + "  •  age " + Number(modelData.age || 0).toFixed(1); color: "#8f82a4"; font.pixelSize: 9; elide: Text.ElideRight }
+                                Text { width: parent.width; text: "☠ " + (modelData.cause || "unknown fate"); color: "#c27b8b"; font.pixelSize: 9; elide: Text.ElideRight }
+                                Text { width: parent.width; text: "+" + (modelData.dao_earned || 0) + " Dao  •  " + ((modelData.techniques || []).join(", ") || "no remembered art"); color: "#6f9f91"; font.pixelSize: 8; elide: Text.ElideRight }
+                            }
+                        }
+                        ScrollBar.horizontal: ScrollBar { }
+                    }
+                }
             }
 
             ListView {
@@ -104,6 +139,14 @@ Item {
                                     font.weight: Font.DemiBold
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
+                                }
+                                Button {
+                                    visible: (modelData.battleId || 0) > 0
+                                    implicitWidth: 92; implicitHeight: 28
+                                    text: "View Battle"
+                                    background: Rectangle { radius: 7; color: parent.hovered ? "#613f4c" : "#4a313c"; border.color: "#76505e" }
+                                    contentItem: Text { text: parent.text; color: "#e9cbd2"; font.pixelSize: 9; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                    onClicked: root.battleRequested(modelData.battleId)
                                 }
                                 Text {
                                     text: (modelData.type || "event").toUpperCase()

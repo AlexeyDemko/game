@@ -116,13 +116,13 @@ Item {
                                     horizontalAlignment: Text.AlignHCenter
                                 }
                                 Text {
-                                    visible: modelData.playerHere
                                     width: 136
-                                    text: "YOU ARE HERE"
-                                    color: "#e2bb62"
+                                    text: modelData.playerHere ? "YOU ARE HERE" : (modelData.controller && modelData.controller !== "Unclaimed" ? modelData.controller : "UNCLAIMED")
+                                    color: modelData.playerHere ? "#e2bb62" : "#62789b"
                                     font.pixelSize: 8
-                                    font.bold: true
+                                    font.bold: modelData.playerHere
                                     horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                 }
                             }
 
@@ -162,6 +162,32 @@ Item {
                                 color: modelData.player ? "#f3c866" : "#dce4f5"
                                 font.pixelSize: 9
                                 font.bold: true
+                            }
+                        }
+                    }
+
+
+                    Repeater {
+                        model: gameBridge.worldIncidents
+                        delegate: Item {
+                            required property var modelData
+                            width: 28; height: 28
+                            x: modelData.x * mapArea.width - width / 2
+                            y: modelData.y * mapArea.height - height / 2
+                            z: 20
+                            Rectangle {
+                                anchors.fill: parent; radius: 14
+                                color: modelData.type === "death" || modelData.type === "player_death" ? "#6d3341" : (modelData.type === "sect_war" ? "#74482b" : "#243b5c")
+                                border.color: "#c6d2e5"; border.width: 1
+                                Text { anchors.centerIn: parent; text: modelData.icon; color: "#f1e5d1"; font.pixelSize: 14 }
+                            }
+                            ToolTip.visible: incidentMouse.containsMouse
+                            ToolTip.text: modelData.title
+                            MouseArea { id: incidentMouse; anchors.fill: parent; hoverEnabled: true }
+                            SequentialAnimation on scale {
+                                loops: Animation.Infinite
+                                NumberAnimation { from: 0.94; to: 1.08; duration: 800; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 1.08; to: 0.94; duration: 800; easing.type: Easing.InOutSine }
                             }
                         }
                     }
@@ -227,6 +253,8 @@ Item {
                     Text { text: gameBridge.selectedRegion.knownCount === undefined ? "—" : gameBridge.selectedRegion.knownCount; color: "#e7edf8"; font.bold: true }
                     Text { text: "Hidden places"; color: "#7787a5"; font.pixelSize: 11 }
                     Text { text: gameBridge.selectedRegion.hidden === undefined ? "—" : gameBridge.selectedRegion.hidden; color: "#e7edf8"; font.bold: true }
+                    Text { text: "Controlled by"; color: "#7787a5"; font.pixelSize: 11 }
+                    Text { text: gameBridge.selectedRegion.controller || "Unclaimed"; color: "#d0b16a"; font.bold: true; elide: Text.ElideRight }
                 }
 
                 SectionTitle { text: "Resources" }
@@ -254,12 +282,22 @@ Item {
                     radius: 9
                     color: "#2b302e"
                     border.color: "#c6a753"
-                    Text { anchors.centerIn: parent; text: "Your cultivation unfolds here"; color: "#e8ca7a"; font.pixelSize: 11; font.bold: true }
+                    Text { anchors.centerIn: parent; text: "You are here  •  " + (gameBridge.player.activity || "cultivate"); color: "#e8ca7a"; font.pixelSize: 11; font.bold: true }
+                }
+
+                Button {
+                    visible: gameBridge.selectedRegion.canTravel === true
+                    Layout.fillWidth: true
+                    implicitHeight: 42
+                    text: "Travel here"
+                    background: Rectangle { radius: 9; color: parent.hovered ? "#387866" : "#2b6154"; border.color: "#5ca98f" }
+                    contentItem: Text { text: parent.text; color: "#edf5f2"; font.pixelSize: 11; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    onClicked: gameBridge.travelToRegion(gameBridge.selectedRegion.id)
                 }
                 Item { Layout.fillHeight: true }
 
                 Text {
-                    text: "Map 1.0 visualizes the simulation. Travel, conflicts, sect borders and world incidents become deeper in later iterations."
+                    text: "Map 2.0 shows travel, battles, deaths, exceptional births, sect wars and territory changes from the live simulation."
                     color: "#5f6c87"
                     font.pixelSize: 9
                     wrapMode: Text.WordWrap

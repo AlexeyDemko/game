@@ -37,6 +37,12 @@ class Player(Character):
         self.rebirth_count = 0
         self.time_speed = "x1"
         self.auto_cultivate = True
+        self.activity = "cultivate"
+        self.archived_npc_ids: List[int] = []
+        self.life_stats: Dict[str, int] = {
+            "battles": 0, "victories": 0, "cultivator_kills": 0,
+            "beast_kills": 0, "rare_treasures": 0, "breakthroughs": 0,
+        }
 
         self.cultivation_speed_bonus = 0.0
         self.breakthrough_chance_bonus = 0.0
@@ -44,6 +50,7 @@ class Player(Character):
         self.sword_damage_bonus = 0.0
         self.treasure_find_bonus = 0.0
         self.has_qi_vision = False
+        self.death_escape_charges = 0
 
     # ------------------------------------------------------------------
     # Observation / inventory
@@ -254,6 +261,28 @@ class Player(Character):
         }
 
     # ------------------------------------------------------------------
+    # Activity / observation organization
+    # ------------------------------------------------------------------
+    def set_activity(self, activity: str) -> bool:
+        if activity not in {"cultivate", "explore", "rest"}:
+            return False
+        self.activity = activity
+        self.auto_cultivate = activity == "cultivate"
+        return True
+
+    def archive_npc(self, npc_id: int) -> None:
+        if npc_id not in self.archived_npc_ids:
+            self.archived_npc_ids.append(npc_id)
+        self.remove_tracked_npc(npc_id)
+
+    def unarchive_npc(self, npc_id: int) -> None:
+        if npc_id in self.archived_npc_ids:
+            self.archived_npc_ids.remove(npc_id)
+
+    def record_life_stat(self, key: str, amount: int = 1) -> None:
+        self.life_stats[key] = self.life_stats.get(key, 0) + int(amount)
+
+    # ------------------------------------------------------------------
     # Cultivation / time / meta
     # ------------------------------------------------------------------
     def attempt_breakthrough(self, cultivation_system, use_items: bool = True) -> tuple[bool, str]:
@@ -310,6 +339,9 @@ class Player(Character):
             "rebirth_count": self.rebirth_count,
             "time_speed": self.time_speed,
             "auto_cultivate": self.auto_cultivate,
+            "activity": self.activity,
+            "archived_npc_ids": list(self.archived_npc_ids),
+            "life_stats": dict(self.life_stats),
             "inventory": self.inventory.to_list(),
             "equipment": {
                 slot: item.to_dict() if item else None
@@ -321,5 +353,6 @@ class Player(Character):
             "sword_damage_bonus": self.sword_damage_bonus,
             "treasure_find_bonus": self.treasure_find_bonus,
             "has_qi_vision": self.has_qi_vision,
+            "death_escape_charges": self.death_escape_charges,
         })
         return data

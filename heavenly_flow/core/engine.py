@@ -21,6 +21,20 @@ from core.config import (
     PLAYER_EVENT_FREQUENCY_MULTIPLIER,
     PLAYER_NPC_ENCOUNTER_CHANCE_PER_TICK,
     PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS,
+    PLAYER_EXPLORE_TRAVEL_CHANCE,
+    PLAYER_EXPLORE_EVENT_BONUS,
+    PLAYER_REST_HEAL_FRACTION,
+    PLAYER_COMBAT_LETHALITY_CHANCE,
+    PLAYER_BEAST_LETHALITY_CHANCE,
+    NPC_TARGET_LIVING_POPULATION,
+    NPC_MIN_LIVING_POPULATION,
+    NPC_REPLENISH_INTERVAL_TICKS,
+    NPC_REPLENISH_BATCH,
+    BATTLE_HISTORY_LIMIT,
+    GAME_HOURS_PER_YEAR,
+    REBIRTH_WORLD_SKIP_MIN_YEARS,
+    REBIRTH_WORLD_SKIP_MAX_YEARS,
+    WORLD_INCIDENT_TTL_TICKS,
 )
 from core.time_system import TimeSpeed, TimeSystem
 from systems.combat import CombatSkill, CombatSystem
@@ -40,6 +54,17 @@ from systems.techniques import ProceduralTechniqueFactory, Technique
 from utils.random_gen import RandomGen
 
 logger = logging.getLogger(__name__)
+
+
+REBIRTH_PERKS = [
+    {"id": "heavenly_root", "name": "Heavenly Root", "cost": 16, "description": "+20% cultivation speed; breakthroughs are slightly less stable."},
+    {"id": "divine_body", "name": "Divine Body", "cost": 20, "description": "+30% HP, +15% defense and a sturdier mortal body."},
+    {"id": "sword_heart", "name": "Sword Heart", "cost": 18, "description": "+25% sword damage and natural affinity for the Sword Path."},
+    {"id": "fortune_blessing", "name": "Fortune Blessing", "cost": 15, "description": "+15 Luck and better fate resonance."},
+    {"id": "spirit_sight", "name": "Spirit Sight", "cost": 14, "description": "Better treasure sense and clearer Qi perception."},
+    {"id": "longevity_constitution", "name": "Longevity Constitution", "cost": 24, "description": "+28 years of natural lifespan in every future incarnation."},
+    {"id": "soul_anchor", "name": "Soul Anchor", "cost": 30, "description": "Once per incarnation, avert a violent death and survive at 12% HP."},
+]
 
 
 class GameEngine:
@@ -64,6 +89,13 @@ class GameEngine:
         self._known_npc_ids: set[int] = set()
         self._event_sequence = 0
         self._npc_combat_cooldowns: dict[int, int] = {}
+        self._battle_records: list[dict] = []
+        self._battle_sequence = 0
+        self._world_incidents: list[dict] = []
+        self._rebirth_pending: Optional[dict] = None
+        self._past_incarnations: list[dict] = []
+        self._persistent_bonuses: list[str] = []
+        self._initial_bonuses: list[str] = []
 
         self._is_initialized = False
         self._last_save_tick = 0
@@ -87,7 +119,9 @@ class GameEngine:
 
             generator = WorldGenerator(self.database, seed)
             self.world = generator.generate_world(engine=self)
-            self.player = self._create_player(selected_bonuses or [])
+            self._initial_bonuses = list(selected_bonuses or [])
+            self._persistent_bonuses = list(self._initial_bonuses)
+            self.player = self._create_player(self._persistent_bonuses)
             self.combat_system = CombatSystem(RandomGen(f"{self.world.seed}:combat"))
             self.gacha_system.initialize_clock(self.current_tick)
             self._initialize_npc_timelines()
@@ -165,6 +199,12 @@ class GameEngine:
             if effects.get("qi_vision"):
                 player.has_qi_vision = True
 
+        # Purchased meta-perks that do not exist in the original blessing table.
+        if "longevity_constitution" in bonuses:
+            player.lifespan_bonus_years += 28.0
+        if "soul_anchor" in bonuses:
+            player.death_escape_charges = max(player.death_escape_charges, 1)
+
     def _initialize_npc_timelines(self) -> None:
         if not self.world:
             return
@@ -241,6 +281,8 @@ class GameEngine:
                 if not npc.is_alive or npc.region_id != self.player.region_id:
                     continue
                 value, rel_type = self._relationship_snapshot(self.PLAYER_ID, npc.id)
+                rel_obj = self.relationship_manager.get_relationship(self.PLAYER_ID, npc.id)
+                memory = rel_obj.strongest_memory if rel_obj else None
                 nearby.append({
                     "id": npc.id,
                     "name": npc.name,
@@ -250,6 +292,7 @@ class GameEngine:
                     "sect_id": npc.sect_id,
                     "relationship": rel_type,
                     "relationship_value": value,
+                    "relationship_memory": memory.get("type") if memory else "",
                     "traits": [trait.value for trait in npc.personality_traits],
                 })
             context["nearby_npcs"] = nearby
@@ -261,10 +304,158 @@ class GameEngine:
                     break
         return qi_density, context
 
+    # ------------------------------------------------------------------
+    # Iteration 3 — life cycle / world continuity
+    # ------------------------------------------------------------------
+    def _record_world_incident(self, incident_type: str, region_id: int, title: str, data: Optional[dict] = None) -> None:
+        self._world_incidents.append({
+            "id": len(self._world_incidents) + 1,
+            "type": incident_type,
+            "region_id": int(region_id or 0),
+            "title": title,
+            "tick": self.current_tick,
+            "expires": self.current_tick + WORLD_INCIDENT_TTL_TICKS,
+            "data": data or {},
+        })
+        self._world_incidents = [row for row in self._world_incidents if row["expires"] >= self.current_tick][-80:]
+
+    def get_world_incidents(self) -> list[dict]:
+        self._world_incidents = [row for row in self._world_incidents if row["expires"] >= self.current_tick]
+        return list(self._world_incidents)
+
+    def _initialize_new_npc(self, npc) -> None:
+        self.add_npc_event(
+            npc.id,
+            "life_beginning",
+            f"{npc.name} entered a new generation in {self.get_region_name(npc.region_id)} — {npc.fate_grade} fate, talent {npc.talent}.",
+            {"character_id": npc.id, "region_id": npc.region_id, "fate_grade": npc.fate_grade},
+        )
+        if npc.fate_rank >= 3:
+            self.add_event(
+                "fated_birth",
+                f"✦ A remarkable destiny appeared somewhere in {self.get_region_name(npc.region_id)}. The heavens gave no name.",
+                {"npc_id": npc.id, "region_id": npc.region_id, "fate_grade": npc.fate_grade},
+            )
+            self._record_world_incident("fated_birth", npc.region_id, "Exceptional destiny born", {"npc_id": npc.id})
+
+    def _maintain_npc_population(self, tick: int) -> None:
+        """Keep the world generational instead of letting the cast go extinct.
+
+        Below the safety floor the world produces a small recovery batch. Between
+        the floor and target population, new cultivators still appear occasionally,
+        so a quiet era gradually repopulates without spawning a crowd at once.
+        """
+        if not self.world or tick % NPC_REPLENISH_INTERVAL_TICKS != 0:
+            return
+        living = [npc for npc in self.world.npcs if npc.is_alive]
+        living_count = len(living)
+        if living_count >= NPC_TARGET_LIVING_POPULATION:
+            return
+
+        if living_count < NPC_MIN_LIVING_POPULATION:
+            spawn_count = min(NPC_REPLENISH_BATCH, NPC_TARGET_LIVING_POPULATION - living_count)
+        else:
+            # Slow demographic recovery: roughly one new cultivator every several
+            # replenishment windows while the world is below its healthy target.
+            spawn_count = 1 if random.random() < 0.34 else 0
+
+        for _ in range(max(0, spawn_count)):
+            npc = self.world.spawn_new_npc()
+            self._initialize_new_npc(npc)
+
+    def _relationship_legacy(self, character_id: int, limit: int = 6) -> list[dict]:
+        rows = []
+        for rel in self.relationship_manager.get_all_relationships_for(character_id):
+            other_id = rel.char_b_id if rel.char_a_id == character_id else rel.char_a_id
+            if other_id == self.PLAYER_ID and self.player:
+                other_name = self.player.name
+            else:
+                other = self.get_npc_by_id(other_id)
+                other_name = other.name if other else f"Cultivator {other_id}"
+            memory = rel.strongest_memory
+            rows.append({
+                "id": other_id,
+                "name": other_name,
+                "type": rel.type.value,
+                "value": rel.value,
+                "memory": memory.get("type") if memory else "",
+            })
+        rows.sort(key=lambda row: abs(int(row.get("value", 0))), reverse=True)
+        return rows[:limit]
+
+    def _try_npc_death(self, npc, cause: str, killer=None, natural: bool = False) -> bool:
+        """Return True when death sticks; exceptional fate may avert one ending."""
+        if not npc or not npc.is_alive:
+            return False
+        # Natural lifespan cannot be dodged forever, but exceptional destinies get
+        # a short grace period through their longevity bonus rather than a save.
+        if not natural and npc.try_destiny_escape(cause):
+            self.add_npc_event(
+                npc.id,
+                "destiny_escape",
+                f"{npc.name} should have died, yet their {npc.fate_grade} destiny tore open a narrow path to survival.",
+                {"cause": cause, "remaining_saves": npc.destiny_saves},
+            )
+            self._record_world_incident("destiny_escape", npc.region_id, f"{npc.name} escaped death", {"npc_id": npc.id})
+            return False
+        npc.die(cause=cause, tick=self.current_tick, killer_id=getattr(killer, "id", None))
+        npc.death_record["relationships"] = self._relationship_legacy(npc.id)
+        npc.death_record["items"] = [item.name for item in list(npc.inventory)[:6]]
+        self.add_npc_event(
+            npc.id,
+            "death",
+            f"{npc.name} died at age {npc.exact_age:.1f}: {cause}.",
+            {**npc.death_record, "killer_name": getattr(killer, "name", None)},
+        )
+        self._announce_npc_death_if_relevant(npc, killer, f"{npc.name} died: {cause}.")
+        self._record_world_incident("death", npc.region_id, f"{npc.name} died", {"npc_id": npc.id, "cause": cause})
+        if killer is not None:
+            self._seed_revenge(npc, killer)
+            for rel in self.relationship_manager.get_all_relationships_for(npc.id):
+                other_id = rel.char_a_id if rel.char_b_id == npc.id else rel.char_b_id
+                if other_id != getattr(killer, "id", None):
+                    try:
+                        self.relationship_manager.modify_relationship(other_id, int(killer.id), "murder", -18)
+                    except Exception:
+                        pass
+        return True
+
+    def _tick_lifecycle(self, tick: int) -> None:
+        if self.player and self.player.is_alive and self.player.age_tick(1):
+            self._handle_player_death("old age", killer=None)
+        if self.world:
+            for npc in self.world.npcs:
+                if npc.is_alive and npc.age_tick(1):
+                    self._try_npc_death(npc, "natural lifespan exhausted", natural=True)
+        self._maintain_npc_population(tick)
+
+    def _process_player_activity(self, tick: int, qi_density: int, event_context: dict) -> None:
+        if not self.player or not self.player.is_alive:
+            return
+        activity = getattr(self.player, "activity", "cultivate")
+        if activity == "cultivate":
+            self.player.cultivate_tick(qi_density=qi_density, current_tick=tick)
+            return
+        if activity == "rest":
+            self.player.heal(self.player.max_hp * PLAYER_REST_HEAL_FRACTION)
+            self.player.qi = min(self.player.max_qi, self.player.qi + self.player.max_qi * 0.055)
+            return
+        if activity == "explore" and self.world:
+            region = next((row for row in self.world.regions if row.id == self.player.region_id), None)
+            if region and region.connections and random.random() < PLAYER_EXPLORE_TRAVEL_CHANCE:
+                destination = random.choice(region.connections)
+                self.travel_player_to_region(destination, automatic=True)
+
     def _process_simulation(self, tick: int) -> None:
         from core.config import LAYER_INTERVALS
 
-        if self.gacha_system.update(tick):
+        self._tick_lifecycle(tick)
+        if self._rebirth_pending is not None:
+            # The world continues during a between-lives fast-forward, but the
+            # dead player's personal event generator stays silent.
+            pass
+
+        if self.gacha_system.update(tick) and self.player and self.player.is_alive:
             self.add_event(
                 "heavenly_eye_omen",
                 "👁 The Heavenly Eye has opened. For a brief moment, fate can be observed.",
@@ -273,7 +464,7 @@ class GameEngine:
 
         if self.player and self.player.is_alive and tick % LAYER_INTERVALS["personal"] == 0:
             qi_density, event_context = self._get_player_region_context()
-            self.player.cultivate_tick(qi_density=qi_density, current_tick=tick)
+            self._process_player_activity(tick, qi_density, event_context)
             self._maybe_player_npc_encounter(tick)
 
             # Existing chains resolve before a new root event, but have long delays
@@ -295,7 +486,10 @@ class GameEngine:
                 character_luck=self.player.luck / 100.0,
                 current_tick=tick,
                 context=event_context,
-                frequency_multiplier=PLAYER_EVENT_FREQUENCY_MULTIPLIER,
+                frequency_multiplier=(
+                    PLAYER_EVENT_FREQUENCY_MULTIPLIER
+                    * (PLAYER_EXPLORE_EVENT_BONUS if getattr(self.player, "activity", "cultivate") == "explore" else (0.45 if getattr(self.player, "activity", "cultivate") == "rest" else 1.0))
+                ),
                 cooldown_multiplier=PLAYER_EVENT_COOLDOWN_MULTIPLIER,
             )
             if event:
@@ -317,13 +511,26 @@ class GameEngine:
                 )
 
         if self.world and tick % LAYER_INTERVALS["faction"] == 0:
-            faction_results = self.world.simulate_faction_layer()
+            faction_results = self.world.simulate_faction_layer(tick=tick, engine=self)
             for event_data in faction_results.get("events", [])[:2]:
                 self.add_event(**event_data)
+                data = event_data.get("data", {}) or {}
+                if event_data.get("event_type") == "sect_war":
+                    sect_a, sect_b = data.get("sect_a"), data.get("sect_b")
+                    members_a = [npc for npc in self.world.npcs if npc.is_alive and npc.sect_id == sect_a]
+                    members_b = [npc for npc in self.world.npcs if npc.is_alive and npc.sect_id == sect_b]
+                    # War becomes personal memory for the small living cast, which
+                    # can later bias encounters toward rivalry or violence.
+                    for left in members_a[:8]:
+                        for right in members_b[:8]:
+                            self.relationship_manager.modify_relationship(left.id, right.id, "violent_conflict", -12)
+                self._record_world_incident(event_data.get("event_type", "sect"), data.get("region_id", 0), event_data.get("message", "Sect incident"), data)
         if self.world and tick % LAYER_INTERVALS["regional"] == 0:
-            regional_results = self.world.simulate_regional_layer()
+            regional_results = self.world.simulate_regional_layer(tick=tick, engine=self)
             for event_data in regional_results.get("events", [])[:2]:
                 self.add_event(**event_data)
+                data = event_data.get("data", {}) or {}
+                self._record_world_incident(event_data.get("event_type", "regional"), data.get("region_id", 0), event_data.get("message", "Regional incident"), data)
         if self.world and tick % LAYER_INTERVALS["cosmological"] == 0:
             for event_data in self.world.simulate_cosmological_layer().get("events", []):
                 self.add_event(**event_data)
@@ -523,6 +730,48 @@ class GameEngine:
         )
         return [technique.name for technique in leveled]
 
+    def _combatant_snapshot(self, combatant) -> dict:
+        return {
+            "id": combatant.character_id,
+            "name": combatant.name,
+            "stage": combatant.cultivation_stage,
+            "path": combatant.cultivation_path,
+            "maxHp": combatant.max_hp,
+            "maxQi": combatant.max_qi,
+            "attack": combatant.attack,
+            "defense": combatant.defense,
+            "speed": combatant.speed,
+            "skills": [skill.name for skill in combatant.skills],
+        }
+
+    def _record_battle(self, source: str, left, right, outcome, region_id: int, important: bool = False) -> dict:
+        self._battle_sequence += 1
+        record = {
+            "id": self._battle_sequence,
+            "tick": self.current_tick,
+            "source": source,
+            "region_id": int(region_id or 0),
+            "region": self.get_region_name(region_id),
+            "left": self._combatant_snapshot(left),
+            "right": self._combatant_snapshot(right),
+            "winner": outcome.winner,
+            "result": outcome.result_type.value,
+            "turns": outcome.turns,
+            "log": [row.to_dict() for row in outcome.log],
+            "casualties": list(outcome.casualties),
+            "important": bool(important),
+        }
+        self._battle_records.append(record)
+        self._battle_records = self._battle_records[-BATTLE_HISTORY_LIMIT:]
+        self._record_world_incident("combat", region_id, f"Battle: {left.name} vs {right.name}", {"battle_id": record["id"]})
+        return record
+
+    def get_battles(self, limit: int = BATTLE_HISTORY_LIMIT) -> list[dict]:
+        return self._battle_records[-max(1, int(limit)):]
+
+    def get_battle(self, battle_id: int) -> Optional[dict]:
+        return next((row for row in self._battle_records if row["id"] == int(battle_id)), None)
+
     def _transfer_one_item(self, loser, winner, reason: str) -> Optional[Item]:
         if not hasattr(loser, "inventory") or not hasattr(winner, "inventory"):
             return None
@@ -564,7 +813,14 @@ class GameEngine:
             data["opponent_kind"] = "beast"
 
         outcome = self.combat_system.resolve_duel(player_combatant, opponent)
+        battle_record = self._record_battle(
+            "player_event", player_combatant, opponent, outcome, self.player.region_id, important=True
+        )
+        data["battle_id"] = battle_record["id"]
+        self.player.record_life_stat("battles")
         player_won = outcome.winner == self.PLAYER_ID
+        if player_won:
+            self.player.record_life_stat("victories")
         data["combat"] = outcome.to_dict()
         data["victory"] = player_won
         data["target_name"] = opponent_name
@@ -587,24 +843,40 @@ class GameEngine:
             if player_won:
                 self._sync_character_from_combat(self.player, player_combatant)
                 if target_defeated and random.random() < CULTIVATOR_LETHALITY_CHANCE:
-                    target_npc.die()
-                    data["target_died"] = True
-                    data["consequences"].append("cultivator_death")
-                    transferred = self._transfer_one_item(target_npc, self.player, f"claimed after defeating {target_npc.name}")
-                    if transferred:
-                        data["transferred_item"] = transferred.to_dict()
-                        data["consequences"].append("item_transfer")
-                    event.description = f"The clash with {target_npc.name} ended decisively. {target_npc.name} died from the wounds."
-                    self.add_npc_event(target_npc.id, "death", f"{target_npc.name} was killed by {self.player.name} in combat.", {"killer_id": self.PLAYER_ID})
-                    self._seed_revenge(target_npc, self.player)
+                    death_stuck = self._try_npc_death(
+                        target_npc, f"killed by {self.player.name} in combat", killer=self.player
+                    )
+                    if death_stuck:
+                        self.player.record_life_stat("cultivator_kills")
+                        data["target_died"] = True
+                        data["consequences"].append("cultivator_death")
+                        transferred = self._transfer_one_item(target_npc, self.player, f"claimed after defeating {target_npc.name}")
+                        if transferred:
+                            data["transferred_item"] = transferred.to_dict()
+                            data["consequences"].append("item_transfer")
+                        event.description = f"The clash with {target_npc.name} ended decisively. {target_npc.name} died from the wounds."
+                    else:
+                        data["destiny_escape"] = True
+                        data["consequences"].append("destiny_escape")
+                        event.description = f"{target_npc.name} was struck down, but an exceptional destiny refused the ending and carried them away alive."
                 else:
                     self._sync_character_from_combat(target_npc, opponent, defeated_nonlethal=target_defeated)
                     event.description = f"After {outcome.turns} exchanges, {target_npc.name} yielded and survived the defeat."
                     self.add_npc_event(target_npc.id, "combat_loss", f"{target_npc.name} was defeated by {self.player.name} but survived.", {})
             else:
-                # Player death/rebirth is Iteration 3. For now combat can bring the
-                # incarnation to the edge of death and impose a real setback.
                 self._sync_character_from_combat(target_npc, opponent)
+                if player_defeated and random.random() < PLAYER_COMBAT_LETHALITY_CHANCE:
+                    died = self._handle_player_death(f"slain by {target_npc.name}", killer=target_npc)
+                    if died:
+                        data["player_died"] = True
+                        data["consequences"].append("player_death")
+                        event.description = f"{target_npc.name} won the duel. This incarnation ended beneath their technique."
+                        self.relationship_manager.modify_relationship(self.PLAYER_ID, target_npc.id, "murder", -35)
+                    else:
+                        data["death_escape"] = True
+                        data["consequences"].append("death_escape")
+                        event.description = f"{target_npc.name} dealt a killing blow, but a Soul Anchor tore this incarnation back from the edge."
+                    return
                 self._sync_character_from_combat(self.player, player_combatant, defeated_nonlethal=True)
                 setback = round(random.uniform(2.0, 6.0), 1)
                 self.player.cultivation.add_progress(-setback)
@@ -623,6 +895,7 @@ class GameEngine:
             player_defeated = self.PLAYER_ID in outcome.casualties
             if player_won:
                 self._sync_character_from_combat(self.player, player_combatant)
+                self.player.record_life_stat("beast_kills")
                 reward = None
                 if random.random() < BEAST_LOOT_CHANCE:
                     reward = ProceduralItemFactory.create_random_item(
@@ -642,6 +915,17 @@ class GameEngine:
                 if reward:
                     event.description += f" The remains yielded {reward.name}."
             else:
+                if player_defeated and random.random() < PLAYER_BEAST_LETHALITY_CHANCE:
+                    died = self._handle_player_death(f"killed by {opponent_name}", killer=None)
+                    if died:
+                        data["player_died"] = True
+                        data["consequences"].append("player_death")
+                        event.description = f"The {opponent_name} overwhelmed you. This incarnation ended in the wilds."
+                    else:
+                        data["death_escape"] = True
+                        data["consequences"].append("death_escape")
+                        event.description = f"The {opponent_name} should have ended this life, but a Soul Anchor preserved one final breath."
+                    return
                 self._sync_character_from_combat(self.player, player_combatant, defeated_nonlethal=True)
                 setback = round(random.uniform(1.0, 4.0), 1)
                 self.player.cultivation.add_progress(-setback)
@@ -696,6 +980,10 @@ class GameEngine:
             self._npc_combat_cooldowns[target.id] = self.current_tick
             target_c = self._combatant_for_character(target)
             outcome = self.combat_system.resolve_duel(attacker_c, target_c)
+            battle_record = self._record_battle(
+                "npc_duel", attacker_c, target_c, outcome, attacker.region_id,
+                important=(attacker.id in self._known_npc_ids or target.id in self._known_npc_ids or attacker.tracked_by_player or target.tracked_by_player),
+            )
             attacker_won = outcome.winner == attacker.id
             attacker_down = attacker.id in outcome.casualties
             target_down = target.id in outcome.casualties
@@ -706,14 +994,14 @@ class GameEngine:
             if attacker_won:
                 self._sync_character_from_combat(attacker, attacker_c)
                 if target_down and random.random() < CULTIVATOR_LETHALITY_CHANCE:
-                    target.die()
-                    transferred = self._transfer_one_item(target, attacker, f"taken after killing {target.name}")
-                    message = f"{attacker.name} killed {target.name} after a {outcome.turns}-exchange duel."
-                    if transferred:
-                        message += f" {attacker.name} took {transferred.name}."
-                    self.add_npc_event(target.id, "death", f"{target.name} was killed by {attacker.name}.", {"killer_id": attacker.id})
-                    self._seed_revenge(target, attacker)
-                    self._announce_npc_death_if_relevant(target, attacker, message)
+                    death_stuck = self._try_npc_death(target, f"killed by {attacker.name} in combat", killer=attacker)
+                    if death_stuck:
+                        transferred = self._transfer_one_item(target, attacker, f"taken after killing {target.name}")
+                        message = f"{attacker.name} killed {target.name} after a {outcome.turns}-exchange duel."
+                        if transferred:
+                            message += f" {attacker.name} took {transferred.name}."
+                    else:
+                        message = f"{attacker.name} struck {target.name} down, but {target.name}'s {target.fate_grade} destiny escaped death."
                 else:
                     self._sync_character_from_combat(target, target_c, defeated_nonlethal=target_down)
                     message = f"{attacker.name} defeated {target.name}; both survived the clash."
@@ -721,13 +1009,14 @@ class GameEngine:
             else:
                 self._sync_character_from_combat(target, target_c)
                 if attacker_down and random.random() < CULTIVATOR_LETHALITY_CHANCE:
-                    attacker.die()
-                    transferred = self._transfer_one_item(attacker, target, f"taken after killing {attacker.name}")
-                    message = f"{target.name} killed {attacker.name} after a {outcome.turns}-exchange duel."
-                    if transferred:
-                        message += f" {target.name} claimed {transferred.name}."
-                    self._seed_revenge(attacker, target)
-                    self._announce_npc_death_if_relevant(attacker, target, message)
+                    death_stuck = self._try_npc_death(attacker, f"killed by {target.name} in combat", killer=target)
+                    if death_stuck:
+                        transferred = self._transfer_one_item(attacker, target, f"taken after killing {attacker.name}")
+                        message = f"{target.name} killed {attacker.name} after a {outcome.turns}-exchange duel."
+                        if transferred:
+                            message += f" {target.name} claimed {transferred.name}."
+                    else:
+                        message = f"{attacker.name} should have died to {target.name}, but their {attacker.fate_grade} destiny forced one more escape."
                 else:
                     self._sync_character_from_combat(attacker, attacker_c, defeated_nonlethal=attacker_down)
                     message = f"{attacker.name} challenged {target.name} and was forced to retreat."
@@ -742,6 +1031,7 @@ class GameEngine:
                     "target_name": target.name,
                     "opponent_kind": "cultivator",
                     "combat": outcome.to_dict(),
+                    "battle_id": battle_record["id"],
                 },
             }]
 
@@ -750,6 +1040,10 @@ class GameEngine:
         beast_name = random.choice(["ironhide boar", "moonfang wolf", "ashen serpent", "jade mantis", "mist fox"])
         beast = self._beast_combatant(attacker.cultivation.stage, danger, beast_name)
         outcome = self.combat_system.resolve_duel(attacker_c, beast)
+        battle_record = self._record_battle(
+            "npc_beast", attacker_c, beast, outcome, attacker.region_id,
+            important=(attacker.id in self._known_npc_ids or attacker.tracked_by_player),
+        )
         won = outcome.winner == attacker.id
         attacker_down = attacker.id in outcome.casualties
         self._practice_combat_techniques(attacker, outcome.turns)
@@ -769,9 +1063,11 @@ class GameEngine:
                     message += f" The beast yielded {loot.name}."
         else:
             if attacker_down and random.random() < NPC_BEAST_LETHALITY_CHANCE:
-                attacker.die()
-                message = f"{attacker.name} was killed by a {beast_name} in {self.get_region_name(attacker.region_id)}."
-                self._announce_npc_death_if_relevant(attacker, None, message)
+                death_stuck = self._try_npc_death(attacker, f"killed by a {beast_name}", killer=None)
+                if death_stuck:
+                    message = f"{attacker.name} was killed by a {beast_name} in {self.get_region_name(attacker.region_id)}."
+                else:
+                    message = f"A {beast_name} nearly ended {attacker.name}, but their {attacker.fate_grade} destiny carried them out alive."
             else:
                 self._sync_character_from_combat(attacker, attacker_c, defeated_nonlethal=True)
                 message = f"{attacker.name} survived a brutal encounter with a {beast_name} and retreated wounded."
@@ -783,6 +1079,7 @@ class GameEngine:
                 "target_name": beast_name,
                 "opponent_kind": "beast",
                 "combat": outcome.to_dict(),
+                "battle_id": battle_record["id"],
             },
         }]
 
@@ -795,8 +1092,226 @@ class GameEngine:
             )
 
     # ------------------------------------------------------------------
+    # Life ending / rebirth
+    # ------------------------------------------------------------------
+    def _calculate_dao_earned(self, player) -> int:
+        stats = getattr(player, "life_stats", {})
+        return max(5, int(
+            player.cultivation.stage * 8
+            + player.cultivation.sublevel * 2
+            + stats.get("victories", 0) // 2
+            + stats.get("cultivator_kills", 0) * 2
+            + stats.get("rare_treasures", 0) * 3
+            + len(player.techniques) * 2
+            + max(0, player.age - 20) // 8
+        ))
+
+    def _handle_player_death(self, cause: str, killer=None) -> bool:
+        if not self.player or not self.player.is_alive or self._rebirth_pending is not None:
+            return False
+        if cause != "old age" and getattr(self.player, "death_escape_charges", 0) > 0:
+            self.player.death_escape_charges -= 1
+            self.player.hp = max(1.0, self.player.max_hp * 0.12)
+            self.player.qi = max(self.player.qi, self.player.max_qi * 0.10)
+            self.add_event(
+                "death_escaped",
+                f"◈ Soul Anchor shattered. {self.player.name} escaped {cause} with one breath remaining.",
+                {"cause": cause},
+            )
+            self._record_world_incident("destiny_escape", self.player.region_id, f"{self.player.name} escaped death", {"cause": cause})
+            return False
+
+        self.player.die(cause=cause, tick=self.current_tick, killer_id=getattr(killer, "id", None))
+        earned = self._calculate_dao_earned(self.player)
+        self.player.add_dao_points(earned)
+        record = dict(self.player.death_record)
+        record.update({
+            "dao_earned": earned,
+            "relationships": self._relationship_legacy(self.PLAYER_ID),
+            "dao_available": self.player.dao_points,
+            "life_stats": dict(self.player.life_stats),
+            "items": [item.name for item in self.player.inventory.items[:8]],
+            "equipment": [item.name for item in self.player.equipment.values() if item],
+            "rebirth_count": self.player.rebirth_count,
+        })
+        self._past_incarnations.append(record)
+        self._rebirth_pending = record
+        self.add_event(
+            "player_death",
+            f"☠ {self.player.name}'s incarnation ended at age {self.player.exact_age:.1f}: {cause}. +{earned} Dao Points await the next life.",
+            record,
+        )
+        self._record_world_incident("player_death", self.player.region_id, f"{self.player.name}'s life ended", record)
+        self.pause()
+        return True
+
+    def _archive_incarnation_relationships(self, old_player) -> None:
+        """Move meaningful ties into NPC chronicles before PLAYER_ID is reused."""
+        for rel in self.relationship_manager.get_all_relationships_for(self.PLAYER_ID):
+            other_id = rel.char_b_id if rel.char_a_id == self.PLAYER_ID else rel.char_a_id
+            npc = self.get_npc_by_id(other_id)
+            if not npc:
+                continue
+            if abs(rel.value) < 15 and not rel.memories:
+                continue
+            memory = rel.strongest_memory
+            suffix = f" Their strongest memory was {memory.get('type').replace('_', ' ')}." if memory else ""
+            self.add_npc_event(
+                npc.id,
+                "past_incarnation_memory",
+                f"{npc.name} remembers the late {old_player.name} as {rel.type.value} ({rel.value:+d}).{suffix}",
+                {"past_player_name": old_player.name, "relationship": rel.type.value, "value": rel.value},
+            )
+            # The next incarnation is not literally the same social identity.
+            npc.known_threats = [value for value in npc.known_threats if value != self.PLAYER_ID]
+            npc.known_allies = [value for value in npc.known_allies if value != self.PLAYER_ID]
+
+    def get_rebirth_state(self) -> dict:
+        if self._rebirth_pending is None or not self.player:
+            return {"pending": False}
+        player = self.player
+        techniques = [{"id": "", "name": "No remembered technique", "rarity": ""}] + [
+            {"id": tech.technique_id, "name": tech.name, "rarity": tech.rarity.value}
+            for tech in player.techniques
+        ]
+        legacy_items = [{"name": "", "rarity": "", "type": "No legacy item"}]
+        for item in list(player.inventory.items) + [row for row in player.equipment.values() if row]:
+            if item and item.item_type != ItemType.CURRENCY:
+                legacy_items.append({"name": item.name, "rarity": item.rarity.value, "type": item.item_type.value})
+        perks = [{"id": "", "name": "Keep Dao Points for a later life", "cost": 0, "description": "Choose no new permanent perk.", "owned": False, "affordable": True}]
+        for perk in REBIRTH_PERKS:
+            owned = perk["id"] in self._persistent_bonuses
+            row = dict(perk)
+            row["owned"] = owned
+            row["affordable"] = owned or player.dao_points >= perk["cost"]
+            perks.append(row)
+        summary = dict(self._rebirth_pending)
+        summary.update(summary.get("life_stats", {}))
+        return {
+            "pending": True,
+            "summary": summary,
+            "daoPoints": player.dao_points,
+            "perks": perks,
+            "techniques": techniques,
+            "items": legacy_items[:30],
+        }
+
+    def complete_rebirth(self, perk_id: str = "", technique_id: str = "", item_name: str = "") -> tuple[bool, str]:
+        if self._rebirth_pending is None or not self.player:
+            return False, "No incarnation is awaiting rebirth."
+        old_player = self.player
+        chosen_technique = old_player.get_technique(technique_id) if technique_id else None
+        chosen_item = None
+        if item_name:
+            chosen_item = old_player.inventory.get_item(item_name)
+            if chosen_item is None:
+                chosen_item = next((row for row in old_player.equipment.values() if row and row.name == item_name), None)
+
+        if perk_id:
+            perk = next((row for row in REBIRTH_PERKS if row["id"] == perk_id), None)
+            if not perk:
+                return False, "Unknown rebirth perk."
+            if perk_id not in self._persistent_bonuses:
+                if old_player.dao_points < perk["cost"]:
+                    return False, "Not enough Dao Points."
+                old_player.spend_dao_points(perk["cost"])
+                self._persistent_bonuses.append(perk_id)
+
+        remaining_dao = old_player.dao_points
+        rebirth_count = old_player.rebirth_count + 1
+        legacy_technique = Technique.from_dict(chosen_technique.to_dict()) if chosen_technique else None
+        legacy_item = Item.from_dict(chosen_item.to_dict()) if chosen_item else None
+
+        self._archive_incarnation_relationships(old_player)
+        self.add_event(
+            "legacy_echo",
+            f"✧ {old_player.name}'s final words and unfinished Dao remained in the world after death.",
+            {"past_player_name": old_player.name, "region_id": old_player.region_id},
+        )
+
+        # Between lives the world continues without a player actor.
+        skip_years = random.randint(REBIRTH_WORLD_SKIP_MIN_YEARS, REBIRTH_WORLD_SKIP_MAX_YEARS)
+        skip_ticks = skip_years * GAME_HOURS_PER_YEAR
+        for _ in range(skip_ticks):
+            self.time_system.advance_tick()
+
+        self.relationship_manager.clear_character(self.PLAYER_ID)
+        self.event_chain_system = EventChainSystem()
+        self.player = self._create_player(self._persistent_bonuses)
+        self.player.dao_points = remaining_dao
+        self.player.rebirth_count = rebirth_count
+        if self.world and self.world.regions:
+            self.player.region_id = random.choice(self.world.regions).id
+        if legacy_technique:
+            legacy_technique.origin = f"A remembered fragment from {old_player.name}'s previous incarnation."
+            legacy_technique.mastery = max(1, min(3, legacy_technique.mastery))
+            self.player.add_technique(legacy_technique, auto_activate=True)
+        if legacy_item:
+            legacy_item.quantity = 1
+            legacy_item.record_history(self.current_tick, "rebirth_legacy", owner=self.player.name, detail=f"carried from {old_player.name}'s previous life")
+            self.player.add_item(legacy_item)
+        self.gacha_system.initialize_clock(self.current_tick)
+        self._last_breakthrough_ready_state = None
+        self._last_npc_encounter_tick = self.current_tick
+        self._rebirth_pending = None
+        self.add_event(
+            "rebirth",
+            f"☯ After {skip_years} world year{'s' if skip_years != 1 else ''}, a new incarnation awakened as {self.player.name} in {self.get_region_name(self.player.region_id)}.",
+            {"rebirth_count": rebirth_count, "world_skip_years": skip_years, "legacy_technique": getattr(legacy_technique, "name", None), "legacy_item": getattr(legacy_item, "name", None)},
+        )
+        self.start(TimeSpeed.X1)
+        return True, f"Reborn after {skip_years} years. The world did not wait."
+
+    def get_past_incarnations(self) -> list[dict]:
+        return list(self._past_incarnations)
+
+    # ------------------------------------------------------------------
     # Player actions
     # ------------------------------------------------------------------
+    def set_player_activity(self, activity: str) -> tuple[bool, str]:
+        if not self.player or not self.player.is_alive:
+            return False, "No living incarnation can act."
+        if not self.player.set_activity(activity):
+            return False, "Unknown activity."
+        labels = {"cultivate": "entered closed-door cultivation", "explore": "began wandering the connected regions", "rest": "withdrew to recover"}
+        self.add_event("player_activity", f"◌ {self.player.name} {labels[activity]}.", {"activity": activity})
+        return True, activity.title()
+
+    def travel_player_to_region(self, region_id: int, automatic: bool = False) -> tuple[bool, str]:
+        if not self.player or not self.world or not self.player.is_alive:
+            return False, "Travel is unavailable."
+        current = next((row for row in self.world.regions if row.id == self.player.region_id), None)
+        target = next((row for row in self.world.regions if row.id == int(region_id)), None)
+        if not current or not target:
+            return False, "Unknown route."
+        if target.id == current.id:
+            return False, "You are already here."
+        if target.id not in current.connections:
+            return False, "Only connected regions can be reached directly."
+        old = current
+        self.player.region_id = target.id
+        self.player.activity = "explore"
+        self.player.auto_cultivate = False
+        message = f"{self.player.name} travelled from {old.name} to {target.name}."
+        self.add_event("player_travel", "➜ " + message, {"from_region_id": old.id, "region_id": target.id, "automatic": automatic})
+        self._record_world_incident("travel", target.id, message, {"player": True})
+        # Movement is the strongest opportunity for new encounters.
+        self._last_npc_encounter_tick = min(self._last_npc_encounter_tick, self.current_tick - PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS)
+        self._maybe_player_npc_encounter(self.current_tick)
+        return True, message
+
+    def archive_npc(self, npc_id: int, archived: bool = True) -> bool:
+        if not self.player or int(npc_id) not in self._known_npc_ids:
+            return False
+        if archived:
+            self.player.archive_npc(int(npc_id))
+        else:
+            self.player.unarchive_npc(int(npc_id))
+        npc = self.get_npc_by_id(int(npc_id))
+        if npc and archived:
+            npc.tracked_by_player = False
+        return True
+
     def _announce_breakthrough_if_ready(self) -> None:
         if not self.player:
             return
@@ -819,6 +1334,8 @@ class GameEngine:
         if not self.player:
             return False, "Player is not initialized"
         success, message = self.player.attempt_breakthrough(self.cultivation_system, use_items=use_item)
+        if success:
+            self.player.record_life_stat("breakthroughs")
         self._last_breakthrough_ready_state = None
         self.add_event(
             "breakthrough" if success else "breakthrough_fail",

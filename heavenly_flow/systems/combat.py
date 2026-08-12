@@ -11,6 +11,7 @@ from enum import Enum
 from typing import Dict, List, Optional, Tuple
 
 from utils.random_gen import RandomGen
+from core.config import COMBAT_DAMAGE_MULTIPLIER, COMBAT_MAX_TURNS
 
 
 class CombatAction(Enum):
@@ -247,6 +248,7 @@ class CombatSystem:
         if defender.is_defending:
             damage *= 0.58
         damage *= 0.90 + self.rng.random() * 0.20
+        damage *= COMBAT_DAMAGE_MULTIPLIER
         return max(1, int(round(damage))), critical
 
     def attempt_flee(self, fleeing: Combatant, pursuer: Combatant) -> bool:
@@ -259,7 +261,7 @@ class CombatSystem:
         combatants: List[Combatant],
         team1_ids: List[int],
         team2_ids: List[int],
-        max_turns: int = 40,
+        max_turns: int = COMBAT_MAX_TURNS,
     ) -> CombatOutcome:
         combatant_map = {combatant.character_id: combatant for combatant in combatants}
         team1 = [combatant_map[cid] for cid in team1_ids if cid in combatant_map]
@@ -311,12 +313,29 @@ class CombatSystem:
                         skill = None
                     damage, critical = self.calculate_damage(actor, target, skill)
                     actual = target.take_damage(damage)
+                    effect_text = ""
                     if skill:
                         skill.current_cooldown = max(1, skill.cooldown)
                         action_text = f"uses {skill.name}"
+                        signature = (skill.name + " " + skill.description).lower()
+                        # Small readable elemental identities. They change future
+                        # turns without turning combat into an effect spreadsheet.
+                        if any(word in signature for word in ("fire", "flame", "blood", "sun")):
+                            target.add_buff("defense wound", -2, 3)
+                            effect_text = " • defense scarred"
+                        elif any(word in signature for word in ("ice", "frost", "water", "moon")):
+                            target.add_buff("speed chill", -2, 2)
+                            effect_text = " • movement chilled"
+                        elif any(word in signature for word in ("earth", "body", "mountain", "stone")):
+                            actor.add_buff("defense stance", 3, 2)
+                            effect_text = " • guard reinforced"
+                        elif any(word in signature for word in ("lightning", "thunder", "storm")):
+                            surge = max(1, int(actual * 0.18))
+                            actual += target.take_damage(surge)
+                            effect_text = " • lightning surge"
                     else:
                         action_text = "attacks"
-                    result_text = f"deals {actual} damage" + (" — CRITICAL" if critical else "")
+                    result_text = f"deals {actual} damage" + (" — CRITICAL" if critical else "") + effect_text
                     log.append(CombatLogEntry(turn, actor.name, action_text, target.name, result_text, actual))
                     if target.current_hp <= 0 and target.character_id not in casualties:
                         casualties.append(target.character_id)

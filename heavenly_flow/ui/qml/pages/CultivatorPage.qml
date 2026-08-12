@@ -28,6 +28,7 @@ Item {
                 model: ["Overview", "Techniques"]
                 delegate: Button {
                     required property string modelData
+                    required property int index
                     text: modelData
                     checkable: true
                     checked: root.section === index
@@ -64,7 +65,7 @@ Item {
                 id: overviewFlick
                 clip: true
                 contentWidth: width
-                contentHeight: overviewContent.implicitHeight + 12
+                contentHeight: Math.max(height + 1, overviewContent.implicitHeight + 90)
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { }
 
@@ -104,7 +105,8 @@ Item {
                                     model: [
                                         ["Path", gameBridge.player.path || "—"],
                                         ["Region", gameBridge.player.region || "—"],
-                                        ["Age", gameBridge.player.age || 20],
+                                        ["Age", (gameBridge.player.age || 20) + " / " + (gameBridge.player.lifespan || "—")],
+                                        ["Years Remaining", gameBridge.player.yearsRemaining === undefined ? "—" : gameBridge.player.yearsRemaining],
                                         ["HP", (gameBridge.player.hp || 0) + " / " + (gameBridge.player.maxHp || 0)],
                                         ["Qi", (gameBridge.player.qi || 0) + " / " + (gameBridge.player.maxQi || 0)],
                                         ["Dao Points", gameBridge.player.daoPoints || 0]
@@ -214,9 +216,63 @@ Item {
                         }
                     }
 
+                    GlassPanel {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 94
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 10
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                SectionTitle { text: "Current Intent" }
+                                Text {
+                                    text: gameBridge.player.activity === "explore" ? "Wander between connected regions. More encounters and danger; natural cultivation pauses."
+                                         : gameBridge.player.activity === "rest" ? "Recover HP and Qi in safety. Events become much rarer."
+                                         : "Remain in closed-door cultivation and devote this hour to the Inner Sea."
+                                    color: "#73839f"
+                                    font.pixelSize: 9
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            Repeater {
+                                model: [
+                                    { label: "Cultivate", mode: "cultivate", glyph: "☯" },
+                                    { label: "Explore", mode: "explore", glyph: "➜" },
+                                    { label: "Rest", mode: "rest", glyph: "◌" }
+                                ]
+                                delegate: Button {
+                                    required property var modelData
+                                    implicitWidth: 112
+                                    implicitHeight: 42
+                                    checked: gameBridge.player.activity === modelData.mode
+                                    background: Rectangle {
+                                        radius: 9
+                                        color: parent.checked ? "#2c5f57" : (parent.hovered ? "#213653" : "#16253f")
+                                        border.color: parent.checked ? "#5ac69f" : "#30476b"
+                                    }
+                                    contentItem: Text {
+                                        text: modelData.glyph + "  " + modelData.label
+                                        color: parent.checked ? "#dff9ee" : "#a4b0c5"
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                    }
+                                    onClicked: gameBridge.setPlayerActivity(modelData.mode)
+                                }
+                            }
+                        }
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 438
+                        Layout.preferredHeight: 510
                         spacing: 12
 
                         GlassPanel {
@@ -281,6 +337,8 @@ Item {
                             }
                         }
                     }
+
+                    Item { Layout.fillWidth: true; Layout.preferredHeight: 72 }
                 }
             }
 

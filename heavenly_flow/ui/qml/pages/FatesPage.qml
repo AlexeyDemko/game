@@ -11,9 +11,10 @@ Item {
         spacing: 14
 
         GlassPanel {
-            Layout.preferredWidth: 390
-            Layout.minimumWidth: 330
+            Layout.preferredWidth: 430
+            Layout.minimumWidth: 360
             Layout.fillHeight: true
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 14
@@ -21,45 +22,94 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    SectionTitle { text: "People You Have Met"; Layout.fillWidth: true }
+                    SectionTitle { text: "Fates You Have Touched"; Layout.fillWidth: true }
                     Text { text: gameBridge.knownNpcs.length; color: "#66dcb0"; font.bold: true }
                 }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: gameBridge.fateCategories
+                        delegate: Button {
+                            required property string modelData
+                            text: modelData
+                            implicitHeight: 29
+                            implicitWidth: Math.max(68, label.implicitWidth + 20)
+                            checked: gameBridge.fateCategory === modelData
+                            background: Rectangle {
+                                radius: 7
+                                color: parent.checked ? "#29466f" : (parent.hovered ? "#1e304d" : "#14223a")
+                                border.color: parent.checked ? "#6686bb" : "#2b3d5d"
+                            }
+                            contentItem: Text {
+                                id: label
+                                text: parent.text
+                                color: parent.checked ? "#eef4ff" : "#8493ad"
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: 9
+                                font.bold: parent.checked
+                            }
+                            onClicked: gameBridge.setFateCategory(modelData)
+                        }
+                    }
+                }
+
                 Text {
-                    text: gameBridge.knownNpcs.length === 0 ? "Their stories appear only after your paths cross." : "Tracked fates remain at the top. Death does not erase a chronicle."
+                    text: "Exceptional destinies are rare. Dead cultivators remain readable; archive ordinary threads you no longer want in the foreground."
                     color: "#6f7c97"
-                    font.pixelSize: 10
+                    font.pixelSize: 9
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
+
                 ListView {
                     id: npcList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    spacing: 6
+                    spacing: 7
                     model: gameBridge.knownNpcs
                     ScrollBar.vertical: ScrollBar { }
+
                     delegate: Rectangle {
                         required property var modelData
                         width: npcList.width
-                        height: 76
+                        height: 92
                         radius: 10
                         color: mouse.containsMouse ? "#203554" : "#122039"
-                        border.color: modelData.tracked ? "#d6af59" : "#263b5e"
-                        border.width: modelData.tracked ? 1 : 0
+                        border.color: modelData.tracked ? "#d6af59" : (modelData.fateColor || "#263b5e")
+                        border.width: modelData.tracked || modelData.fateRank >= 2 ? 1 : 0
+                        opacity: modelData.archived ? 0.62 : 1.0
 
-                        Column {
+                        RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 11
-                            spacing: 4
-                            Row {
-                                spacing: 7
-                                Text { text: modelData.tracked ? "★" : (modelData.alive ? "●" : "†"); color: modelData.tracked ? "#e1bd64" : (modelData.alive ? "#64d7ac" : "#8a5260"); font.bold: true }
-                                Text { text: modelData.name; color: "#e1e7f3"; font.pixelSize: 13; font.bold: true }
+                            anchors.margins: 10
+                            spacing: 10
+
+                            Rectangle {
+                                Layout.preferredWidth: 5
+                                Layout.fillHeight: true
+                                radius: 3
+                                color: modelData.fateColor || "#7b879d"
                             }
-                            Text { text: modelData.realm + " Lv " + modelData.level + "  •  " + modelData.region; color: "#8897b3"; font.pixelSize: 10; elide: Text.ElideRight; width: parent.width }
-                            Text { text: "Talent " + modelData.talent + "  •  Luck " + modelData.luck + (modelData.fated ? "  •  unusual fate" : ""); color: modelData.fated ? "#b99be9" : "#62728f"; font.pixelSize: 9 }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: modelData.tracked ? "★" : (modelData.alive ? "●" : "†"); color: modelData.tracked ? "#e1bd64" : (modelData.alive ? "#64d7ac" : "#a56676"); font.bold: true }
+                                    Text { text: modelData.name; color: "#e1e7f3"; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: modelData.fateGrade || "Ordinary"; color: modelData.fateColor || "#7b879d"; font.pixelSize: 9; font.bold: true }
+                                }
+                                Text { text: modelData.realm + " Lv " + modelData.level + "  •  " + modelData.region; color: "#8897b3"; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: "Age " + Number(modelData.age || 0).toFixed(1) + " / " + Number(modelData.lifespan || 0).toFixed(0) + "  •  Talent " + modelData.talent + "  •  Luck " + modelData.luck; color: "#62728f"; font.pixelSize: 8 }
+                                Text { text: (modelData.relationship || "neutral") + "  " + (modelData.relationshipValue >= 0 ? "+" : "") + modelData.relationshipValue; color: modelData.relationshipValue < -20 ? "#db7888" : (modelData.relationshipValue > 25 ? "#68cba8" : "#6d7d99"); font.pixelSize: 8 }
+                            }
                         }
+
                         MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: gameBridge.selectNpc(modelData.id) }
                     }
                 }
@@ -69,6 +119,7 @@ Item {
         GlassPanel {
             Layout.fillWidth: true
             Layout.fillHeight: true
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 16
@@ -79,21 +130,36 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { text: gameBridge.selectedNpc.name || "Select a fate"; color: gameBridge.selectedNpc.alive === false ? "#a76878" : "#67deb0"; font.pixelSize: 22; font.weight: Font.DemiBold }
+                        RowLayout {
+                            Text { text: gameBridge.selectedNpc.name || "Select a fate"; color: gameBridge.selectedNpc.alive === false ? "#b26f80" : "#67deb0"; font.pixelSize: 21; font.weight: Font.DemiBold }
+                            Rectangle {
+                                visible: !!gameBridge.selectedNpc.name
+                                width: fateLabel.implicitWidth + 18; height: 24; radius: 7
+                                color: "#172238"; border.color: gameBridge.selectedNpc.fateColor || "#4d5d78"
+                                Text { id: fateLabel; anchors.centerIn: parent; text: gameBridge.selectedNpc.fateGrade || "Ordinary"; color: gameBridge.selectedNpc.fateColor || "#9aa7bd"; font.pixelSize: 9; font.bold: true }
+                            }
+                        }
                         Text {
                             text: gameBridge.selectedNpc.name ? ((gameBridge.selectedNpc.alive ? "Alive" : "Dead") + "  •  " + gameBridge.selectedNpc.realm + " Lv " + gameBridge.selectedNpc.level + "  •  " + gameBridge.selectedNpc.region) : "Choose someone from the left to read the life the world generated for them."
                             color: "#8593ad"
-                            font.pixelSize: 11
+                            font.pixelSize: 10
                         }
                     }
                     Button {
                         visible: !!gameBridge.selectedNpc.name
                         text: gameBridge.selectedNpc.tracked ? "Stop Tracking" : "Track Fate"
-                        implicitWidth: 130
-                        implicitHeight: 36
+                        implicitWidth: 124; implicitHeight: 35
                         background: Rectangle { radius: 8; color: parent.hovered ? "#355073" : "#293e60"; border.color: gameBridge.selectedNpc.tracked ? "#d5ae58" : "#3f587e" }
-                        contentItem: Text { text: parent.text; color: "#e4eaf4"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 11; font.bold: true }
+                        contentItem: Text { text: parent.text; color: "#e4eaf4"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 10; font.bold: true }
                         onClicked: gameBridge.toggleSelectedNpcTracking()
+                    }
+                    Button {
+                        visible: !!gameBridge.selectedNpc.name
+                        text: gameBridge.selectedNpc.archived ? "Restore" : "Archive"
+                        implicitWidth: 92; implicitHeight: 35
+                        background: Rectangle { radius: 8; color: parent.hovered ? "#463b52" : "#302b3e"; border.color: "#554867" }
+                        contentItem: Text { text: parent.text; color: "#c7b9d4"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 10 }
+                        onClicked: gameBridge.toggleSelectedNpcArchived()
                     }
                 }
 
@@ -104,22 +170,30 @@ Item {
                     columns: 4
                     columnSpacing: 18
                     rowSpacing: 6
-                    Text { text: "Sect"; color: "#71809b"; font.pixelSize: 10 }
-                    Text { text: gameBridge.selectedNpc.sect || "—"; color: "#d4dceb"; font.pixelSize: 10 }
-                    Text { text: "Current action"; color: "#71809b"; font.pixelSize: 10 }
-                    Text { text: gameBridge.selectedNpc.action || "—"; color: "#d4dceb"; font.pixelSize: 10 }
-                    Text { text: "Talent / Luck"; color: "#71809b"; font.pixelSize: 10 }
-                    Text { text: (gameBridge.selectedNpc.talent || 0) + " / " + (gameBridge.selectedNpc.luck || 0); color: "#d4dceb"; font.pixelSize: 10 }
-                    Text { text: "Progress"; color: "#71809b"; font.pixelSize: 10 }
-                    Text { text: Number(gameBridge.selectedNpc.progress || 0).toFixed(1) + "%"; color: "#d4dceb"; font.pixelSize: 10 }
+                    Text { text: "Sect"; color: "#71809b"; font.pixelSize: 9 }
+                    Text { text: (gameBridge.selectedNpc.sect || "—") + "  •  " + (gameBridge.selectedNpc.sectRank || "Unaffiliated"); color: "#d4dceb"; font.pixelSize: 9 }
+                    Text { text: "Current action"; color: "#71809b"; font.pixelSize: 9 }
+                    Text { text: gameBridge.selectedNpc.action || "—"; color: "#d4dceb"; font.pixelSize: 9 }
+                    Text { text: "Age / lifespan"; color: "#71809b"; font.pixelSize: 9 }
+                    Text { text: Number(gameBridge.selectedNpc.age || 0).toFixed(1) + " / " + Number(gameBridge.selectedNpc.lifespan || 0).toFixed(0); color: "#d4dceb"; font.pixelSize: 9 }
+                    Text { text: "Talent / Luck"; color: "#71809b"; font.pixelSize: 9 }
+                    Text { text: (gameBridge.selectedNpc.talent || 0) + " / " + (gameBridge.selectedNpc.luck || 0); color: "#d4dceb"; font.pixelSize: 9 }
+                    Text { text: "Destiny escapes"; color: "#71809b"; font.pixelSize: 9 }
+                    Text { text: gameBridge.selectedNpc.destinySaves || 0; color: "#d4dceb"; font.pixelSize: 9 }
+                    Text { text: "Relationship"; color: "#71809b"; font.pixelSize: 9 }
+                    Text { text: (gameBridge.selectedNpc.relationship || "neutral") + " " + (gameBridge.selectedNpc.relationshipValue || 0); color: "#d4dceb"; font.pixelSize: 9 }
                 }
-                Text { visible: !!gameBridge.selectedNpc.name; text: "Traits: " + (gameBridge.selectedNpc.traits || "Unknown"); color: "#8f9db5"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                Text { visible: !!gameBridge.selectedNpc.name; text: "Goals: " + (gameBridge.selectedNpc.goals || "Unknown"); color: "#8f9db5"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+
+                Text { visible: !!gameBridge.selectedNpc.destinyNote; text: "✦ " + gameBridge.selectedNpc.destinyNote; color: gameBridge.selectedNpc.fateColor || "#9e8bbb"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Text { visible: !!gameBridge.selectedNpc.name; text: "Traits: " + (gameBridge.selectedNpc.traits || "Unknown"); color: "#8f9db5"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Text { visible: !!gameBridge.selectedNpc.name; text: "Goals: " + (gameBridge.selectedNpc.goals || "Unknown"); color: "#8f9db5"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Text { visible: !!gameBridge.selectedNpc.memories && gameBridge.selectedNpc.memories !== "None yet"; text: "Memories with this incarnation: " + gameBridge.selectedNpc.memories; color: "#b18d9e"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Text { visible: gameBridge.selectedNpc.alive === false && !!gameBridge.selectedNpc.deathCause; text: "☠ End: " + gameBridge.selectedNpc.deathCause; color: "#d48191"; font.pixelSize: 10; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
                 RowLayout {
                     Layout.fillWidth: true
                     SectionTitle { text: "Fate Chronicle"; Layout.fillWidth: true }
-                    Text { text: "meaningful moments • newest first"; color: "#62738f"; font.pixelSize: 9 }
+                    Text { text: "turning points • newest first"; color: "#62738f"; font.pixelSize: 9 }
                 }
 
                 ListView {
@@ -135,53 +209,30 @@ Item {
                     delegate: Rectangle {
                         required property var modelData
                         width: fateLog.width
-                        height: Math.max(72, fateMessage.implicitHeight + 28)
+                        height: Math.max(74, fateMessage.implicitHeight + 30)
                         radius: 10
                         color: "#111d34"
-                        border.color: modelData.type === "death" || modelData.type === "npc_death" ? "#6a3a4a" : "#263a59"
+                        border.color: modelData.type === "death" || modelData.type === "npc_death" ? "#6a3a4a" : (modelData.type === "destiny_escape" ? "#644b7c" : "#263a59")
 
                         RowLayout {
                             anchors.fill: parent
                             anchors.margins: 11
                             spacing: 12
-
                             ColumnLayout {
-                                Layout.preferredWidth: 72
-                                Layout.alignment: Qt.AlignTop
-                                spacing: 2
+                                Layout.preferredWidth: 72; Layout.alignment: Qt.AlignTop; spacing: 2
                                 Text { text: "D" + (modelData.day || 1); color: "#62d6ae"; font.family: "Consolas"; font.pixelSize: 9; font.bold: true }
                                 Text { text: "H" + (modelData.hour || 0); color: "#6d7e99"; font.family: "Consolas"; font.pixelSize: 8 }
                                 Text { text: "T" + modelData.tick; color: "#52647f"; font.family: "Consolas"; font.pixelSize: 8 }
                             }
-
                             ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Text {
-                                    text: modelData.title || "Event"
-                                    color: modelData.type === "death" || modelData.type === "npc_death" ? "#e28a9a" : "#dfe6f3"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                }
-                                Text {
-                                    id: fateMessage
-                                    text: modelData.message
-                                    color: "#c2ccdc"
-                                    font.pixelSize: 10
-                                    wrapMode: Text.WordWrap
-                                    Layout.fillWidth: true
-                                }
+                                Layout.fillWidth: true; spacing: 4
+                                Text { text: modelData.title || "Event"; color: modelData.type === "death" ? "#e28a9a" : "#dfe6f3"; font.pixelSize: 11; font.bold: true }
+                                Text { id: fateMessage; text: modelData.message; color: "#c2ccdc"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
                         }
                     }
 
-                    Text {
-                        anchors.centerIn: parent
-                        visible: fateLog.count === 0
-                        text: gameBridge.selectedNpc.name ? "No recorded turning points yet." : "Select a fate to read its chronicle."
-                        color: "#667792"
-                        font.pixelSize: 11
-                    }
+                    Text { anchors.centerIn: parent; visible: fateLog.count === 0; text: gameBridge.selectedNpc.name ? "No recorded turning points yet." : "Select a fate to read its chronicle."; color: "#667792"; font.pixelSize: 11 }
                 }
             }
         }

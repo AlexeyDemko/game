@@ -21,6 +21,7 @@ class GameBridge(QObject):
     toastRequested = Signal(str, bool)
 
     INVENTORY_CATEGORIES = ["All", "Equipment", "Techniques", "Pills", "Artifacts", "Materials", "Other"]
+    FATE_CATEGORIES = ["Tracked", "Living", "Exceptional", "Dead", "Archived", "All"]
 
     def __init__(self, engine, parent: Optional[QObject] = None):
         super().__init__(parent)
@@ -29,6 +30,9 @@ class GameBridge(QObject):
         self._selected_npc_id: Optional[int] = None
         self._selected_item_name: Optional[str] = None
         self._inventory_category = "All"
+        self._fate_category = "Living"
+        self._selected_battle_id: Optional[int] = None
+        self._rebirth_snapshot_emitted = False
         if self.engine.player:
             self._selected_region_id = self.engine.player.region_id
 
@@ -38,6 +42,14 @@ class GameBridge(QObject):
 
     @Slot()
     def refresh(self) -> None:
+        # During the life-end chooser the simulation is paused and its option
+        # models are stable. Emitting a brand-new QVariantList every 160 ms can
+        # reset ComboBox selection in QML, so publish the pending snapshot once
+        # and wait for an explicit rebirth action.
+        pending = bool(self.engine.get_rebirth_state().get("pending", False))
+        if pending and self._rebirth_snapshot_emitted:
+            return
+        self._rebirth_snapshot_emitted = pending
         self.stateChanged.emit()
 
     def _notify(self, message: str, success: bool = True) -> None:
@@ -105,6 +117,8 @@ class GameBridge(QObject):
             "npcCount": sum(1 for npc in world.npcs if npc.is_alive and npc.region_id == region.id),
             "knownCount": sum(1 for npc in world.npcs if npc.is_alive and npc.region_id == region.id and npc.id in known_ids),
             "playerHere": bool(self.engine.player and self.engine.player.region_id == region.id),
+            "controllerId": region.controller_id or 0,
+            "controller": self.engine.world.get_sect_name(region.controller_id) if region.controller_id else "Unclaimed",
             "selected": region.id == self._selected_region_id,
             "x": positions.get(region.id, (0.5, 0.5))[0],
             "y": positions.get(region.id, (0.5, 0.5))[1],
@@ -164,6 +178,26 @@ class GameBridge(QObject):
             })
         return entities
 
+    @Property("QVariantList", notify=stateChanged)
+    def worldIncidents(self) -> list[dict]:
+        positions = self._region_positions()
+        icons = {"combat": "⚔", "death": "☠", "player_death": "☠", "sect_war": "🔥", "territory_shift": "⚑", "fated_birth": "✦", "destiny_escape": "◈", "travel": "➜"}
+        result = []
+        for row in self.engine.get_world_incidents():
+            region_id = int(row.get("region_id", 0) or 0)
+            if region_id not in positions:
+                continue
+            x, y = positions[region_id]
+            jitter = ((row.get("id", 0) % 5) - 2) * 0.018
+            result.append({
+                "id": row.get("id", 0), "type": row.get("type", "event"),
+                "title": row.get("title", "World incident"), "regionId": region_id,
+                "icon": icons.get(row.get("type"), "✧"),
+                "x": max(0.05, min(0.95, x + jitter)),
+                "y": max(0.06, min(0.94, y - 0.075)),
+            })
+        return result
+
     @Property("QVariantMap", notify=stateChanged)
     def selectedRegion(self) -> dict:
         world = self.engine.world
@@ -180,6 +214,8 @@ class GameBridge(QObject):
             "npcCount": sum(1 for npc in world.npcs if npc.is_alive and npc.region_id == region.id),
             "knownCount": sum(1 for npc in self.engine.get_known_npcs() if npc.is_alive and npc.region_id == region.id),
             "playerHere": bool(self.engine.player and self.engine.player.region_id == region.id),
+            "controller": world.get_sect_name(region.controller_id) if region.controller_id else "Unclaimed",
+            "canTravel": bool(self.engine.player and region.id != self.engine.player.region_id and region.id in next((row.connections for row in world.regions if row.id == self.engine.player.region_id), [])),
         }
 
     # ------------------------------------------------------------------
@@ -193,7 +229,9 @@ class GameBridge(QObject):
         pill_bonus = player.inventory.get_breakthrough_bonus(player.cultivation.stage)
         chance = self.engine.cultivation_system.get_breakthrough_chance(player, pill_bonus) if player.cultivation.can_breakthrough() else 0.0
         return {
-            "name": player.name, "age": player.age,
+            "name": player.name, "age": round(player.exact_age, 1),
+            "lifespan": round(player.lifespan_years, 1), "yearsRemaining": round(player.years_remaining, 1),
+            "alive": player.is_alive, "activity": getattr(player, "activity", "cultivate"),
             "realm": player.cultivation.get_stage_name(), "level": player.cultivation.sublevel,
             "next": player.cultivation.get_next_stage_name(), "progress": round(player.cultivation.progress, 3),
             "path": player.cultivation.path, "flow": round(player.cultivation_flow, 3),
@@ -365,22 +403,46 @@ class GameBridge(QObject):
     # NPC fates
     # ------------------------------------------------------------------
     @Property("QVariantList", notify=stateChanged)
+    def fateCategories(self) -> list[str]:
+        return list(self.FATE_CATEGORIES)
+
+    @Property(str, notify=stateChanged)
+    def fateCategory(self) -> str:
+        return self._fate_category
+
+    @Property("QVariantList", notify=stateChanged)
     def knownNpcs(self) -> list[dict]:
         player = self.engine.player
         if not player:
             return []
         result = []
+        archived_ids = set(getattr(player, "archived_npc_ids", []))
         for npc in self.engine.get_known_npcs():
+            archived = npc.id in archived_ids
+            exceptional = getattr(npc, "fate_rank", 0) >= 2
+            category_ok = {
+                "Tracked": npc.id in player.tracked_npcs,
+                "Living": npc.is_alive and not archived,
+                "Exceptional": exceptional and not archived,
+                "Dead": (not npc.is_alive) and not archived,
+                "Archived": archived,
+                "All": True,
+            }.get(self._fate_category, True)
+            if not category_ok:
+                continue
             relationship = self.engine.relationship_manager.get_relationship(self.engine.PLAYER_ID, npc.id)
             result.append({
                 "id": npc.id, "name": npc.name, "realm": npc.cultivation.get_stage_name(),
                 "level": npc.cultivation.sublevel, "progress": round(npc.cultivation.progress, 1),
                 "region": self.engine.get_region_name(npc.region_id), "talent": npc.talent, "luck": npc.luck,
+                "age": round(npc.exact_age, 1), "lifespan": round(npc.lifespan_years, 1),
                 "alive": npc.is_alive, "tracked": npc.id in player.tracked_npcs, "fated": bool(npc.is_fated),
+                "fateGrade": getattr(npc, "fate_grade", "Ordinary"), "fateColor": getattr(npc, "fate_color", "#7b879d"),
+                "fateRank": getattr(npc, "fate_rank", 0), "archived": archived,
                 "relationship": relationship.type.value if relationship else "neutral",
                 "relationshipValue": relationship.value if relationship else 0,
             })
-        result.sort(key=lambda row: (not row["tracked"], not row["alive"], row["name"]))
+        result.sort(key=lambda row: (not row["tracked"], -row["fateRank"], not row["alive"], row["name"]))
         return result
 
     @Property("QVariantMap", notify=stateChanged)
@@ -398,9 +460,14 @@ class GameBridge(QObject):
         relationship = self.engine.relationship_manager.get_relationship(self.engine.PLAYER_ID, npc.id)
         return {
             "id": npc.id, "name": npc.name, "alive": npc.is_alive,
+            "age": round(npc.exact_age, 1), "lifespan": round(npc.lifespan_years, 1),
+            "deathCause": npc.death_cause or "",
+            "fateGrade": getattr(npc, "fate_grade", "Ordinary"), "fateColor": getattr(npc, "fate_color", "#7b879d"),
+            "destinyNote": getattr(npc, "destiny_note", ""), "destinySaves": getattr(npc, "destiny_saves", 0),
+            "archived": bool(self.engine.player and npc.id in getattr(self.engine.player, "archived_npc_ids", [])),
             "realm": npc.cultivation.get_stage_name(), "level": npc.cultivation.sublevel,
             "progress": round(npc.cultivation.progress, 1), "region": self.engine.get_region_name(npc.region_id),
-            "sect": sect_name, "talent": npc.talent, "luck": npc.luck,
+            "sect": sect_name, "sectRank": self.engine.world.get_sect_rank(npc) if self.engine.world else "Unaffiliated", "talent": npc.talent, "luck": npc.luck,
             "traits": ", ".join(trait.value for trait in npc.personality_traits) or "Unknown",
             "goals": ", ".join(npc.goals) or "Unknown",
             "action": npc.current_action.value if npc.current_action else "idle",
@@ -408,6 +475,7 @@ class GameBridge(QObject):
             "fated": bool(npc.is_fated),
             "relationship": relationship.type.value if relationship else "neutral",
             "relationshipValue": relationship.value if relationship else 0,
+            "memories": ", ".join(row.get("type", "memory").replace("_", " ") for row in (relationship.memories[-4:] if relationship else [])) or "None yet",
             "techniques": ", ".join(t.name for t in npc.get_active_techniques()) or "None active",
         }
 
@@ -466,12 +534,47 @@ class GameBridge(QObject):
             "consequences": " • ".join(str(value).replace("_", " ") for value in consequences),
             "combatPreview": combat_preview,
             "hasCombat": bool(combat_preview),
+            "battleId": int(inner.get("battle_id", 0) or 0) if isinstance(inner, dict) else 0,
         }
 
     @Property("QVariantList", notify=stateChanged)
     def chronicleEvents(self) -> list[dict]:
         # Newest at the top; cards themselves read naturally top-to-bottom.
         return [self._chronicle_row(event) for event in reversed(self.engine.get_events(CHRONICLE_VISIBLE_EVENTS))]
+
+    @Property("QVariantList", notify=stateChanged)
+    def battles(self) -> list[dict]:
+        rows = []
+        for battle in reversed(self.engine.get_battles()):
+            rows.append({
+                "id": battle["id"], "day": battle["tick"] // 24 + 1, "hour": battle["tick"] % 24,
+                "region": battle["region"], "left": battle["left"]["name"], "right": battle["right"]["name"],
+                "turns": battle["turns"], "result": battle["result"], "important": battle.get("important", False),
+            })
+        return rows
+
+    @Property("QVariantMap", notify=stateChanged)
+    def selectedBattle(self) -> dict:
+        if self._selected_battle_id is None:
+            battles = self.engine.get_battles(1)
+            battle = battles[-1] if battles else None
+        else:
+            battle = self.engine.get_battle(self._selected_battle_id)
+        if not battle:
+            return {}
+        log = [
+            {"turn": row.get("turn", 0), "actor": row.get("actor", ""), "action": row.get("action", ""), "target": row.get("target") or "", "result": row.get("result", ""), "damage": row.get("damage", 0)}
+            for row in battle.get("log", [])
+        ]
+        return {**battle, "log": log}
+
+    @Property("QVariantMap", notify=stateChanged)
+    def rebirthState(self) -> dict:
+        return self.engine.get_rebirth_state()
+
+    @Property("QVariantList", notify=stateChanged)
+    def pastIncarnations(self) -> list[dict]:
+        return list(reversed(self.engine.get_past_incarnations()))
 
     @Property("QVariantList", notify=stateChanged)
     def sects(self) -> list[dict]:
@@ -486,6 +589,10 @@ class GameBridge(QObject):
                 "character": sect.get("character", "Neutral"), "region": self.engine.get_region_name(sect.get("region_id", 0)),
                 "reputation": sect.get("reputation", 0), "resources": sect.get("resources_spirit_stones", 0),
                 "members": sum(1 for npc in world.npcs if npc.is_alive and npc.sect_id == sect.get("id")),
+                "territories": sum(1 for region in world.regions if region.controller_id == sect.get("id")),
+                "wars": sum(1 for pair in world.active_wars if sect.get("id") in pair),
+                "leader": sect.get("leader_name", "Vacant"),
+                "leadershipChanges": sect.get("leadership_changes", 0),
             })
         return result
 
@@ -529,6 +636,44 @@ class GameBridge(QObject):
             return
         tracked = self.engine.toggle_track_npc(self._selected_npc_id)
         self._notify("Fate is now tracked." if tracked else "Fate removed from tracking.", True)
+
+    @Slot(str)
+    def setPlayerActivity(self, activity: str) -> None:
+        success, message = self.engine.set_player_activity(activity)
+        self._notify(message, success)
+
+    @Slot(int)
+    def travelToRegion(self, region_id: int) -> None:
+        success, message = self.engine.travel_player_to_region(region_id)
+        self._notify(message, success)
+
+    @Slot(str)
+    def setFateCategory(self, category: str) -> None:
+        if category in self.FATE_CATEGORIES:
+            self._fate_category = category
+            self.stateChanged.emit()
+
+    @Slot()
+    def toggleSelectedNpcArchived(self) -> None:
+        if self._selected_npc_id is None or not self.engine.player:
+            return
+        archived = self._selected_npc_id in self.engine.player.archived_npc_ids
+        success = self.engine.archive_npc(self._selected_npc_id, archived=not archived)
+        self._notify("Fate archived." if not archived else "Fate restored.", success)
+
+    @Slot(int)
+    def selectBattle(self, battle_id: int) -> None:
+        self._selected_battle_id = int(battle_id)
+        self.stateChanged.emit()
+
+    @Slot(str, str, str)
+    def completeRebirth(self, perk_id: str, technique_id: str, item_name: str) -> None:
+        success, message = self.engine.complete_rebirth(perk_id, technique_id, item_name)
+        if success and self.engine.player:
+            self._selected_region_id = self.engine.player.region_id
+            self._selected_npc_id = None
+            self._rebirth_snapshot_emitted = False
+        self._notify(message, success)
 
     @Slot(str)
     def setInventoryCategory(self, category: str) -> None:

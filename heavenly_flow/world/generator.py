@@ -294,6 +294,7 @@ class WorldGenerator:
         # player does not automatically know who they are.
         for npc in self.rng.sample(npcs, min(3, len(npcs))):
             npc.is_fated = True
+            npc.assign_fate_profile(force_fated=True)
 
         logger.info(f"Generated {len(npcs)} NPCs")
         return npcs
@@ -368,7 +369,57 @@ class World:
         self.sect_stability = 5
         self.has_demons = False
         self.heavenly_law = 5
+
+        # Iteration 3 systemic world continuity. Deceased NPCs remain in npcs;
+        # new generations receive monotonically increasing IDs.
+        self.next_npc_id = max((npc.id for npc in self.npcs), default=0) + 1
+        self.generation = 1
+        self.sect_relations = {}
+        self.active_wars = set()
+        for sect in self.sects:
+            sect.setdefault('leader_id', None)
+            sect.setdefault('leader_name', 'Vacant')
+            sect.setdefault('leadership_changes', 0)
+        for i, sect_a in enumerate(self.sects):
+            for sect_b in self.sects[i + 1:]:
+                key = tuple(sorted((int(sect_a['id']), int(sect_b['id']))))
+                self.sect_relations[key] = random.randint(-12, 12)
+        # Give each generated sect at least one visible territorial foothold.
+        for index, region in enumerate(self.regions):
+            if self.sects and region.controller_id is None:
+                region.controller_id = self.sects[index % len(self.sects)]['id']
+        # Establish first masters from the generated living membership.
+        self._refresh_sect_state(0)
     
+    def spawn_new_npc(self):
+        """Create a new mortal generation without deleting historical characters."""
+        from characters.npc import NPC
+        surnames = ["Zhang", "Li", "Wang", "Liu", "Chen", "Zhao", "Sun", "Wu", "Xu", "Hua", "Feng", "Guo", "He", "Jiang", "Kong", "Bai", "Mo", "Yan", "Ling", "Qin"]
+        given = ["Wei", "Fang", "Qiang", "Jing", "Yu", "Min", "Tao", "Lan", "Mei", "Xiao", "Feng", "Ling", "Yun", "Ming", "Rui", "An", "Shen", "Jie", "Yue", "Han"]
+        region = random.choice(self.regions)
+        sect_id = random.choice(self.sects)['id'] if self.sects and random.random() < 0.42 else None
+        npc = NPC(
+            id=self.next_npc_id,
+            name=f"{random.choice(surnames)} {random.choice(given)}",
+            age=random.randint(16, 28),
+            region_id=region.id,
+            sect_id=sect_id,
+            talent=max(10, min(96, int(random.gauss(34, 17)))),
+            luck=max(8, min(98, int(random.gauss(50, 20)))),
+        )
+        self.next_npc_id += 1
+        # Truly exceptional new births are rare but keep the world capable of
+        # producing future protagonists after old generations die.
+        if random.random() < 0.035:
+            npc.is_fated = True
+            npc.assign_fate_profile(force_fated=True)
+        self.npcs.append(npc)
+        return npc
+
+    def get_sect_name(self, sect_id):
+        sect = next((row for row in self.sects if row.get('id') == sect_id), None)
+        return sect.get('name', f'Sect {sect_id}') if sect else 'Unaffiliated'
+
     def simulate_personal_layer(self, tick: int, engine=None) -> dict:
         """Layer 4: Personal simulation (every tick)."""
         results = {'events': []}
@@ -380,9 +431,10 @@ class World:
         import logging
         logger = logging.getLogger(__name__)
         
-        for npc in self.npcs[:20]:  # Limit to 20 NPCs per tick for MVP
-            if not npc.is_alive:
-                continue
+        # Simulate living cultivators, not merely the first generated rows.
+        # Dead NPCs remain in history/Fates, while new generations continue to act.
+        living_npcs = [npc for npc in self.npcs if npc.is_alive]
+        for npc in living_npcs[:20]:  # bounded for MVP performance
             
             # Build world state for NPC
             region_qi = {}
@@ -419,20 +471,112 @@ class World:
         
         return results
     
-    def simulate_faction_layer(self) -> dict:
-        """Layer 3: Faction simulation (every 10 ticks)."""
-        results = {'events': []}
-        # Implemented in Iteration 3
-        logger = logging.getLogger(__name__)
-        logger.debug("Simulating faction layer")
+    def _sect_rank_for(self, npc, sect: dict) -> str:
+        if sect.get('leader_id') == npc.id:
+            return "Sect Master"
+        if npc.cultivation.stage >= 4:
+            return "Grand Elder"
+        if npc.cultivation.stage >= 3:
+            return "Elder"
+        if npc.cultivation.stage >= 2 or npc.cultivation.sublevel >= 7:
+            return "Inner Disciple"
+        return "Outer Disciple"
+
+    def get_sect_rank(self, npc) -> str:
+        if not npc or not npc.sect_id:
+            return "Unaffiliated"
+        sect = next((row for row in self.sects if row.get('id') == npc.sect_id), None)
+        return self._sect_rank_for(npc, sect) if sect else "Unaffiliated"
+
+    def _refresh_sect_state(self, tick: int = 0) -> list[dict]:
+        """Update resources and leadership from the actual living membership."""
+        events = []
+        for sect in self.sects:
+            sect_id = int(sect['id'])
+            members = [npc for npc in self.npcs if npc.is_alive and npc.sect_id == sect_id]
+            territories = sum(1 for region in self.regions if region.controller_id == sect_id)
+            income = territories * 5 + max(0, len(members) // 3)
+            upkeep = len(members)
+            sect['resources_spirit_stones'] = max(0, int(sect.get('resources_spirit_stones', 0) + income - upkeep))
+
+            candidate = max(
+                members,
+                key=lambda npc: (npc.cultivation.stage, npc.cultivation.sublevel, npc.talent, npc.fate_rank),
+                default=None,
+            )
+            old_id = sect.get('leader_id')
+            new_id = candidate.id if candidate else None
+            if old_id != new_id:
+                old_name = sect.get('leader_name', 'Vacant')
+                sect['leader_id'] = new_id
+                sect['leader_name'] = candidate.name if candidate else 'Vacant'
+                if old_id is not None:
+                    sect['leadership_changes'] = int(sect.get('leadership_changes', 0)) + 1
+                    if candidate:
+                        events.append({
+                            'event_type': 'sect_succession',
+                            'message': f"⌂ After the fall or departure of {old_name}, {candidate.name} rose as master of {sect['name']}.",
+                            'data': {'sect_id': sect_id, 'leader_id': candidate.id, 'region_id': sect.get('region_id')},
+                        })
+                    else:
+                        events.append({
+                            'event_type': 'sect_crisis',
+                            'message': f"⌂ {sect['name']} was left without a living master.",
+                            'data': {'sect_id': sect_id, 'region_id': sect.get('region_id')},
+                        })
+        return events
+
+    def simulate_faction_layer(self, tick: int = 0, engine=None) -> dict:
+        """Slow sect diplomacy plus leadership/resources grounded in living NPCs."""
+        results = {'events': self._refresh_sect_state(tick)}
+        if len(self.sects) < 2 or random.random() > 0.08:
+            return results
+        sect_a, sect_b = random.sample(self.sects, 2)
+        a_id, b_id = int(sect_a['id']), int(sect_b['id'])
+        key = tuple(sorted((a_id, b_id)))
+        relation = self.sect_relations.get(key, 0)
+        same_character = sect_a.get('character') == sect_b.get('character')
+        drift = random.randint(-6, 4) + (2 if same_character else -2) + int((5 - self.aggressiveness) / 3)
+        relation = max(-100, min(100, relation + drift))
+        self.sect_relations[key] = relation
+        if relation <= -45 and key not in self.active_wars:
+            self.active_wars.add(key)
+            results['events'].append({
+                'event_type': 'sect_war',
+                'message': f"🔥 {sect_a['name']} and {sect_b['name']} entered open war after years of accumulating hostility.",
+                'data': {'sect_a': a_id, 'sect_b': b_id, 'relation': relation, 'region_id': sect_a.get('region_id')},
+            })
+        elif relation >= -12 and key in self.active_wars and random.random() < 0.24:
+            self.active_wars.discard(key)
+            results['events'].append({
+                'event_type': 'sect_peace',
+                'message': f"🕊 {sect_a['name']} and {sect_b['name']} agreed to a fragile peace.",
+                'data': {'sect_a': a_id, 'sect_b': b_id, 'relation': relation},
+            })
         return results
     
-    def simulate_regional_layer(self) -> dict:
-        """Layer 2: Regional simulation (every 100 ticks)."""
+    def simulate_regional_layer(self, tick: int = 0, engine=None) -> dict:
+        """Wars occasionally change territorial control instead of being flavour text."""
         results = {'events': []}
-        # Implemented in Iteration 3
-        logger = logging.getLogger(__name__)
-        logger.debug("Simulating regional layer")
+        if not self.active_wars or not self.regions or random.random() > 0.18:
+            return results
+        a_id, b_id = random.choice(list(self.active_wars))
+        contested = [region for region in self.regions if region.controller_id in {a_id, b_id}]
+        if not contested:
+            return results
+        region = random.choice(contested)
+        attacker = b_id if region.controller_id == a_id else a_id
+        defender = region.controller_id
+        living_a = sum(1 for npc in self.npcs if npc.is_alive and npc.sect_id == attacker)
+        living_d = sum(1 for npc in self.npcs if npc.is_alive and npc.sect_id == defender)
+        chance = 0.34 + (living_a - living_d) * 0.025
+        if random.random() < max(0.12, min(0.72, chance)):
+            region.controller_id = attacker
+            results['events'].append({
+                'event_type': 'territory_shift',
+                'message': f"⚑ {self.get_sect_name(attacker)} seized influence over {region.name} from {self.get_sect_name(defender)}.",
+                'data': {'region_id': region.id, 'old_controller': defender, 'new_controller': attacker},
+            })
         return results
     
     def simulate_cosmological_layer(self) -> dict:

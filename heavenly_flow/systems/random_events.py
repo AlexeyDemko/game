@@ -188,10 +188,17 @@ class RandomEventsGenerator:
         danger = max(1, int(context.get("danger", 5)))
         qi_density = max(1, int(context.get("qi_density", 5)))
         has_sect = bool(context.get("sect"))
+        nearby = list(context.get("nearby_npcs") or [])
+        hostile_memory = any(
+            row.get("relationship_value", 0) <= -25
+            or row.get("relationship_memory") in {"blood_feud", "murder", "betrayal", "humiliation"}
+            for row in nearby
+        )
+        meaningful_memory = any(row.get("relationship_memory") for row in nearby)
         weights = {
             EventType.DISCOVERY: 18 + luck * 6,
-            EventType.COMBAT: 8 + danger * 2.2,
-            EventType.SOCIAL: 11,
+            EventType.COMBAT: 8 + danger * 2.2 + (10 if hostile_memory else 0),
+            EventType.SOCIAL: 11 + (5 if meaningful_memory else 0),
             EventType.SECT: 8 if has_sect else 2,
             EventType.LEGACY: 1.4 + max(0, stage - 2) * 1.2 + luck * 1.5,
             EventType.CULTIVATION: 9 + max(0, qi_density - 5) * 1.4,
@@ -223,7 +230,20 @@ class RandomEventsGenerator:
             preferred = next((row for row in nearby if row.get("id") == preferred_id), None)
             if preferred:
                 return preferred
-        return random.choice(nearby) if nearby else None
+        if not nearby:
+            return None
+        # Existing history has gravity: old enemies, debts and betrayals are more
+        # likely to return than a completely unrelated face in the same region.
+        weights = []
+        for row in nearby:
+            weight = 1.0
+            memory = row.get("relationship_memory", "")
+            value = abs(int(row.get("relationship_value", 0) or 0))
+            weight += min(3.0, value / 25.0)
+            if memory in {"blood_feud", "murder", "betrayal", "rescue", "debt", "inheritance", "shared_battle"}:
+                weight += 3.0
+            weights.append(weight)
+        return random.choices(nearby, weights=weights, k=1)[0]
 
     def _build_event(
         self,
@@ -314,7 +334,15 @@ class RandomEventsGenerator:
             if prefer_cultivator:
                 relationship = nearby_target.get("relationship", "neutral")
                 relationship_value = nearby_target.get("relationship_value", 0)
-                reason = random.choice([
+                memory = nearby_target.get("relationship_memory", "")
+                remembered_causes = {
+                    "murder": "a remembered killing that could no longer go unanswered",
+                    "blood_feud": "a blood feud carried across years finally demanded payment",
+                    "betrayal": "an old betrayal resurfaced when both cultivators met again",
+                    "humiliation": "an old humiliation sharpened into open violence",
+                    "debt": "a spiritual debt was called in under dangerous circumstances",
+                }
+                reason = remembered_causes.get(memory) or random.choice([
                     "a dispute over a spiritual trace",
                     "old hostility that finally broke into violence",
                     "both sides refusing to yield a valuable route",

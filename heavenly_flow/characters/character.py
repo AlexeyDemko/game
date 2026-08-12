@@ -16,6 +16,8 @@ from core.config import (
     CULTIVATION_PATHS,
     CULTIVATION_STAGES,
     CULTIVATION_SUBLEVELS,
+    GAME_HOURS_PER_YEAR,
+    LIFESPAN_BY_STAGE,
 )
 from systems.techniques import Technique
 
@@ -119,6 +121,14 @@ class Character:
     max_qi: float = 100.0
     is_alive: bool = True
 
+    # Iteration 3 — one incarnation has a real clock and a recorded ending.
+    age_hours: int = 0
+    lifespan_bonus_years: float = 0.0
+    death_cause: str = ""
+    killer_id: Optional[int] = None
+    death_tick: Optional[int] = None
+    death_record: Dict[str, Any] = field(default_factory=dict)
+
     is_fated: bool = False
     tracked_by_player: bool = False
 
@@ -167,6 +177,47 @@ class Character:
             "Protect loved ones", "Achieve immortality", "Master a technique", "Defeat a rival",
         ]
         return random.sample(goal_pool, random.randint(1, 3))
+
+    # ------------------------------------------------------------------
+    # Life cycle
+    # ------------------------------------------------------------------
+    @property
+    def exact_age(self) -> float:
+        return float(self.age) + self.age_hours / float(GAME_HOURS_PER_YEAR)
+
+    @property
+    def lifespan_years(self) -> float:
+        base = float(LIFESPAN_BY_STAGE.get(self.cultivation.stage, 82))
+        # Each sublevel slightly stabilizes the body even before a major realm.
+        return base + max(0, self.cultivation.sublevel - 1) * 1.5 + self.lifespan_bonus_years
+
+    @property
+    def years_remaining(self) -> float:
+        return max(0.0, self.lifespan_years - self.exact_age)
+
+    def age_tick(self, hours: int = 1) -> bool:
+        """Advance biological age; return True when natural lifespan is exhausted."""
+        if not self.is_alive:
+            return False
+        self.age_hours += max(0, int(hours))
+        while self.age_hours >= GAME_HOURS_PER_YEAR:
+            self.age += 1
+            self.age_hours -= GAME_HOURS_PER_YEAR
+        return self.exact_age >= self.lifespan_years
+
+    def build_death_record(self, cause: str, tick: int = 0, killer_id: Optional[int] = None) -> Dict[str, Any]:
+        return {
+            "character_id": self.id,
+            "name": self.name,
+            "age": round(self.exact_age, 1),
+            "realm": self.cultivation.get_stage_name(),
+            "stage": self.cultivation.stage,
+            "sublevel": self.cultivation.sublevel,
+            "cause": cause,
+            "killer_id": killer_id,
+            "tick": int(tick),
+            "techniques": [tech.name for tech in self.techniques[:5]],
+        }
 
     # ------------------------------------------------------------------
     # Technique model
@@ -384,10 +435,16 @@ class Character:
         self.hp += actual_heal
         return actual_heal
 
-    def die(self) -> None:
+    def die(self, cause: str = "unknown", tick: int = 0, killer_id: Optional[int] = None) -> None:
+        if not self.is_alive:
+            return
         self.is_alive = False
-        self.hp = 0
-        logger.info("%s has died at cultivation stage %s", self.name, self.cultivation.get_stage_name())
+        self.hp = 0.0
+        self.death_cause = cause
+        self.killer_id = killer_id
+        self.death_tick = int(tick)
+        self.death_record = self.build_death_record(cause, tick=tick, killer_id=killer_id)
+        logger.info("%s died at %s: %s", self.name, self.cultivation.get_stage_name(), cause)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -409,6 +466,12 @@ class Character:
             "qi": self.qi,
             "max_qi": self.max_qi,
             "is_alive": self.is_alive,
+            "age_hours": self.age_hours,
+            "lifespan_bonus_years": self.lifespan_bonus_years,
+            "death_cause": self.death_cause,
+            "killer_id": self.killer_id,
+            "death_tick": self.death_tick,
+            "death_record": dict(self.death_record),
             "is_fated": self.is_fated,
             "tracked_by_player": self.tracked_by_player,
             "personality": [trait.value for trait in self.personality_traits],
@@ -436,6 +499,12 @@ class Character:
             qi=data.get("qi", 0.0),
             max_qi=data.get("max_qi", 100.0),
             is_alive=data.get("is_alive", True),
+            age_hours=data.get("age_hours", 0),
+            lifespan_bonus_years=data.get("lifespan_bonus_years", 0.0),
+            death_cause=data.get("death_cause", ""),
+            killer_id=data.get("killer_id"),
+            death_tick=data.get("death_tick"),
+            death_record=dict(data.get("death_record", {}) or {}),
             is_fated=data.get("is_fated", False),
             tracked_by_player=data.get("tracked_by_player", False),
             techniques=[

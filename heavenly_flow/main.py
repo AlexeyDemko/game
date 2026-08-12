@@ -52,8 +52,8 @@ def main() -> None:
 
     engine = GameEngine()
 
-    # Rebirth mechanics are scheduled for Iteration 3. Until then the existing
-    # creation dialog remains a compact, stable bootstrap screen.
+    # The initial dialog is only the first-incarnation blessing chooser. Later
+    # deaths/rebirths are handled by the QML life-end overlay without reopening it.
     rebirth_dialog = RebirthDialog(is_first_time=True)
     if rebirth_dialog.exec() != RebirthDialog.Accepted:
         sys.exit(0)

@@ -43,6 +43,15 @@ class AIAction(Enum):
     REST = "rest"
 
 
+FATE_GRADES = [
+    ("Ordinary", "#7b879d", 0),
+    ("Notable", "#67c7b0", 0),
+    ("Rare", "#5797df", 1),
+    ("Heaven-Touched", "#aa78e6", 1),
+    ("War God Vessel", "#df6c74", 2),
+    ("Reincarnated Immortal", "#e0b95b", 3),
+]
+
 class NPC(Character):
     """
     NPC with autonomous AI behavior.
@@ -68,7 +77,57 @@ class NPC(Character):
         
         # Shared typed inventory used by players and NPCs.
         self.inventory = Inventory(max_slots=30)
+
+        # Iteration 3: NPCs have a visible narrative rarity. Exceptional destinies
+        # are scarce and may survive a limited number of otherwise lethal turns.
+        self.fate_grade = "Ordinary"
+        self.fate_color = "#7b879d"
+        self.destiny_saves = 0
+        self.destiny_note = "An ordinary thread in the river of fate."
+        self.assign_fate_profile()
     
+    def assign_fate_profile(self, force_fated: bool = False) -> None:
+        score = self.talent * 0.58 + self.luck * 0.42
+        roll = random.random()
+        grade_index = 0
+        if score >= 52 or roll < 0.24:
+            grade_index = 1
+        if score >= 65 or roll < 0.075:
+            grade_index = 2
+        if score >= 76 or roll < 0.022:
+            grade_index = 3
+        if score >= 86 and roll < 0.35 or roll < 0.006:
+            grade_index = 4
+        if score >= 92 and roll < 0.20 or roll < 0.0015:
+            grade_index = 5
+        if force_fated or self.is_fated:
+            grade_index = max(grade_index, 3)
+        self.fate_grade, self.fate_color, base_saves = FATE_GRADES[grade_index]
+        self.destiny_saves = max(getattr(self, "destiny_saves", 0), base_saves)
+        notes = {
+            "Ordinary": "An ordinary thread in the river of fate.",
+            "Notable": "A life with enough fortune to leave a mark if nurtured.",
+            "Rare": "A rare destiny with one chance to escape an early ending.",
+            "Heaven-Touched": "Heaven seems to bend slightly around this cultivator.",
+            "War God Vessel": "Conflict sharpens rather than consumes this battle-born fate.",
+            "Reincarnated Immortal": "An ancient echo sleeps behind mortal eyes.",
+        }
+        self.destiny_note = notes[self.fate_grade]
+        longevity = {"Ordinary": 0, "Notable": 4, "Rare": 10, "Heaven-Touched": 22, "War God Vessel": 30, "Reincarnated Immortal": 60}
+        self.lifespan_bonus_years = max(self.lifespan_bonus_years, float(longevity[self.fate_grade]))
+
+    @property
+    def fate_rank(self) -> int:
+        return next((i for i, row in enumerate(FATE_GRADES) if row[0] == self.fate_grade), 0)
+
+    def try_destiny_escape(self, cause: str = "violent death") -> bool:
+        if self.destiny_saves <= 0 or not self.is_alive:
+            return False
+        self.destiny_saves -= 1
+        self.hp = max(1.0, self.max_hp * 0.12)
+        self.known_threats.clear()
+        return True
+
     def evaluate_priorities(self, tick: int, world_state: Dict[str, Any]) -> AIAction:
         """
         Evaluate priorities and choose action (GDD 8.3).
@@ -500,5 +559,9 @@ class NPC(Character):
             'known_threats': self.known_threats,
             'known_allies': self.known_allies,
             'inventory': self.inventory.to_list(),
+            'fate_grade': self.fate_grade,
+            'fate_color': self.fate_color,
+            'destiny_saves': self.destiny_saves,
+            'destiny_note': self.destiny_note,
         })
         return data

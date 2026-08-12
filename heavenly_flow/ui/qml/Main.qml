@@ -159,8 +159,9 @@ ApplicationWindow {
                     NavButton { Layout.fillWidth: true; text: "Cultivator"; glyph: "☯"; selected: window.currentPage === 1; onClicked: window.currentPage = 1 }
                     NavButton { Layout.fillWidth: true; text: "Fates"; glyph: "✦"; selected: window.currentPage === 2; onClicked: window.currentPage = 2 }
                     NavButton { Layout.fillWidth: true; text: "Inventory"; glyph: "◇"; selected: window.currentPage === 3; onClicked: window.currentPage = 3 }
-                    NavButton { Layout.fillWidth: true; text: "Sects"; glyph: "⚔"; selected: window.currentPage === 4; onClicked: window.currentPage = 4 }
-                    NavButton { Layout.fillWidth: true; text: "Chronicle"; glyph: "≡"; selected: window.currentPage === 5; onClicked: window.currentPage = 5 }
+                    NavButton { Layout.fillWidth: true; text: "Battles"; glyph: "⚔"; selected: window.currentPage === 4; onClicked: window.currentPage = 4 }
+                    NavButton { Layout.fillWidth: true; text: "Sects"; glyph: "⌂"; selected: window.currentPage === 5; onClicked: window.currentPage = 5 }
+                    NavButton { Layout.fillWidth: true; text: "Chronicle"; glyph: "≡"; selected: window.currentPage === 6; onClicked: window.currentPage = 6 }
 
                     Item { Layout.fillHeight: true }
 
@@ -191,8 +192,116 @@ ApplicationWindow {
                     CultivatorPage { }
                     FatesPage { }
                     InventoryPage { }
+                    BattlesPage { }
                     SectsPage { }
-                    ChroniclePage { }
+                    ChroniclePage {
+                        onBattleRequested: function(battleId) {
+                            gameBridge.selectBattle(battleId)
+                            window.currentPage = 4
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        id: rebirthVeil
+        anchors.fill: parent
+        visible: gameBridge.rebirthState.pending === true
+        color: "#d9070c18"
+        z: 80
+
+        MouseArea { anchors.fill: parent }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 80, 920)
+            height: Math.min(parent.height - 80, 720)
+            radius: 18
+            color: "#111d32"
+            border.color: "#8d6e45"
+            border.width: 2
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 13
+
+                Text { text: "LIFE ENDED"; color: "#e3bd6a"; font.pixelSize: 11; font.bold: true; font.letterSpacing: 2.0; Layout.alignment: Qt.AlignHCenter }
+                Text {
+                    text: (gameBridge.rebirthState.summary.name || "A cultivator") + " has returned to the cycle"
+                    color: "#f0f3f9"; font.pixelSize: 23; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter
+                }
+                Text {
+                    text: "Age " + Number(gameBridge.rebirthState.summary.age || 0).toFixed(1) + "  •  " + (gameBridge.rebirthState.summary.realm || "Unknown realm") + "\n" + (gameBridge.rebirthState.summary.cause || "Fate reached its end")
+                    color: "#9eabc0"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.alignment: Qt.AlignHCenter
+                }
+
+                Rectangle { Layout.fillWidth: true; height: 1; color: "#35425b" }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Repeater {
+                        model: [
+                            {label: "Dao Points", value: gameBridge.rebirthState.daoPoints || 0},
+                            {label: "Battles", value: gameBridge.rebirthState.summary.battles || 0},
+                            {label: "Victories", value: gameBridge.rebirthState.summary.victories || 0},
+                            {label: "Breakthroughs", value: gameBridge.rebirthState.summary.breakthroughs || 0}
+                        ]
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true; height: 70; radius: 9; color: "#0d1728"; border.color: "#283955"
+                            Column { anchors.centerIn: parent; spacing: 4
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.value; color: "#65ddb0"; font.pixelSize: 18; font.bold: true }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.label; color: "#71819b"; font.pixelSize: 9 }
+                            }
+                        }
+                    }
+                }
+
+                Text { text: "Choose what echoes into the next incarnation"; color: "#e5ebf5"; font.pixelSize: 14; font.bold: true }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 14; rowSpacing: 10
+
+                    Text { text: "Rebirth perk"; color: "#8090aa"; font.pixelSize: 10 }
+                    ComboBox {
+                        id: perkCombo; Layout.fillWidth: true
+                        model: gameBridge.rebirthState.perks || []
+                        textRole: "name"; valueRole: "id"
+                        delegate: ItemDelegate {
+                            required property var modelData
+                            width: perkCombo.width
+                            enabled: modelData.affordable !== false
+                            contentItem: Text { text: modelData.name + (modelData.cost > 0 ? "  •  " + modelData.cost + " Dao" : ""); color: modelData.affordable === false ? "#5f6675" : "#dce4f2"; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+
+                    Text { text: "Remember one technique"; color: "#8090aa"; font.pixelSize: 10 }
+                    ComboBox { id: techniqueCombo; Layout.fillWidth: true; model: gameBridge.rebirthState.techniques || []; textRole: "name"; valueRole: "id" }
+
+                    Text { text: "Carry one legacy item"; color: "#8090aa"; font.pixelSize: 10 }
+                    ComboBox { id: itemCombo; Layout.fillWidth: true; model: gameBridge.rebirthState.items || []; textRole: "name"; valueRole: "name" }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "The world will continue for 1–3 years without you. NPCs may age, die, rise, wage wars and remember the previous incarnation."
+                    color: "#7b8aa4"; font.pixelSize: 10; wrapMode: Text.WordWrap
+                }
+
+                Item { Layout.fillHeight: true }
+
+                Button {
+                    Layout.fillWidth: true; implicitHeight: 48
+                    text: "ENTER THE NEXT LIFE"
+                    background: Rectangle { radius: 10; color: parent.hovered ? "#a47a35" : "#846129" }
+                    contentItem: Text { text: parent.text; color: "#fff3d3"; font.pixelSize: 12; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    onClicked: gameBridge.completeRebirth(perkCombo.currentValue || "", techniqueCombo.currentValue || "", itemCombo.currentValue || "")
                 }
             }
         }
