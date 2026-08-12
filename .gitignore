@@ -1,0 +1,23 @@
+# Local IDE and virtual environment files
+.idea/
+.venv/
+
+# Alternate/generated working copies
+FIXED/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime state
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db
