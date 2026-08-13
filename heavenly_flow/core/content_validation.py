@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from core.definitions import DefinitionRecord, DefinitionRegistry
 from core.ids import make_definition_id
-from core.situations import BEAST_INCIDENT_SPEC
+from core.situations import PLACE_KIND_DEFINITIONS
 from systems.cultivation_methods import create_starter_methods
 from systems.items import ITEMS_DATABASE
 from systems.techniques import create_starter_techniques
+from systems.situation_director import all_situation_specs
 
 
 def build_core_definition_registry() -> DefinitionRegistry:
@@ -21,11 +22,14 @@ def build_core_definition_registry() -> DefinitionRegistry:
             method.definition_id,
             references=(make_definition_id("item", method.resource_name),),
         ))
-    registry.register(DefinitionRecord(
-        BEAST_INCIDENT_SPEC.definition_id,
-        required_tags=BEAST_INCIDENT_SPEC.required_all_tags,
-        forbidden_tags=BEAST_INCIDENT_SPEC.forbidden_tags,
-    ))
+    for definition in PLACE_KIND_DEFINITIONS.values():
+        registry.register(DefinitionRecord(definition.definition_id))
+    for spec in all_situation_specs():
+        registry.register(DefinitionRecord(
+            spec.definition_id,
+            required_tags=spec.required_all_tags,
+            forbidden_tags=spec.forbidden_tags,
+        ))
     return registry
 
 

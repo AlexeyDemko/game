@@ -53,7 +53,6 @@ class Player(Character):
         self.treasure_find_bonus = 0.0
         self.has_qi_vision = False
         self.death_escape_charges = 0
-        self.current_place_id: Optional[int] = None
         self.cultivation_method: Optional[CultivationMethod] = None
         self.debug_immortal = False
 

@@ -206,8 +206,8 @@ class RandomEventsGenerator:
                 8 + danger * 2.2 + (10 if hostile_memory else 0)
                 if beast_incident_allowed or hostile_memory else 0
             ),
-            EventType.SOCIAL: 11 + (5 if meaningful_memory else 0),
-            EventType.SECT: 8 if has_sect else 2,
+            EventType.SOCIAL: (11 + (5 if meaningful_memory else 0)) if nearby else 0,
+            EventType.SECT: 8 if has_sect else 0,
             EventType.LEGACY: 1.4 + max(0, stage - 2) * 1.2 + luck * 1.5,
             EventType.CULTIVATION: 9 + max(0, qi_density - 5) * 1.4,
             EventType.MISFORTUNE: 8 + max(0, danger - 5) * 1.6,
@@ -227,7 +227,15 @@ class RandomEventsGenerator:
             "region_name": region,
             "place_id": context.get("place_id"),
             "place_stable_id": context.get("place_stable_id"),
+            "place_name": context.get("place_name"),
             "place_kind": context.get("place_kind"),
+            "place_tags": list(context.get("place_tags") or []),
+            "law_level": context.get("law_level", 0),
+            "security": context.get("security", 0),
+            "witness_ids": list(context.get("witness_ids") or []),
+            "witness_policy": context.get("witness_policy", "none"),
+            "controller_stable_id": context.get("controller_stable_id"),
+            "sources": [dict(source) for source in context.get("situation_sources", [])],
             "source_ids": [
                 source.get("source_id") or source.get("actor_id")
                 for source in context.get("situation_sources", [])
@@ -366,6 +374,7 @@ class RandomEventsGenerator:
                 ])
                 common.update({
                     "target_id": nearby_target.get("id"),
+                    "target_stable_id": nearby_target.get("stable_id"),
                     "other_character_id": nearby_target.get("id"),
                     "target_name": nearby_target.get("name"),
                     "relationship": relationship,
@@ -416,7 +425,9 @@ class RandomEventsGenerator:
 
         if event_type == EventType.SOCIAL:
             other_info = self._choose_nearby_target(context)
-            other = other_info.get("name") if other_info else random.choice(self.NAMES)
+            if not other_info:
+                return None
+            other = other_info.get("name")
             situation = random.choice([
                 ("shared a warning about a dangerous road", 4),
                 ("offered a fragment of local knowledge", 5),
@@ -435,7 +446,9 @@ class RandomEventsGenerator:
             if other_info and other_info.get("id") is not None:
                 common.update({
                     "target_id": other_info["id"],
+                    "target_stable_id": other_info.get("stable_id"),
                     "other_character_id": other_info["id"],
+                    "other_stable_id": other_info.get("stable_id"),
                     "relationship": other_info.get("relationship", "neutral"),
                     "relationship_value": other_info.get("relationship_value", 0),
                 })

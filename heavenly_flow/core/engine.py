@@ -45,7 +45,7 @@ from core.content_validation import validate_core_definitions
 from core.time_system import TimeSpeed, TimeSystem
 from core.ids import InstanceIdFactory, new_instance_id, stable_numeric_id, use_instance_id_factory
 from core.rng_streams import RngStreamRegistry, new_root_seed
-from core.situations import tags_for_place_kind
+from core.situations import validate_beast_incident_context
 from systems.combat import CombatSkill, CombatSystem
 from systems.cultivation import CultivationSystem
 from systems.event_chains import EventChainSystem
@@ -59,6 +59,7 @@ from systems.items import (
 )
 from systems.random_events import EventType, GameEvent, RandomEventsGenerator
 from systems.relationships import RelationshipManager
+from systems.situation_director import SituationDirector
 from systems.techniques import ProceduralTechniqueFactory, Technique, create_starter_techniques
 from systems.cultivation_methods import random_starter_method
 
@@ -89,6 +90,7 @@ class GameEngine:
         self.gacha_system = GachaSystem()
         self.random_events = RandomEventsGenerator()
         self.event_chain_system = EventChainSystem(self.random_events)
+        self.situation_director = SituationDirector(self.rng_streams.stream("director.schedule"))
         self.relationship_manager = RelationshipManager()
         self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
 
@@ -117,6 +119,7 @@ class GameEngine:
         self._player_travel: Optional[dict] = None
         self._place_quests: list[dict] = []
         self._completed_quest_ids: set[str] = set()
+        self._place_state_versions: dict[str, int] = {}
 
         # Developer-only simulation controls. They intentionally live in the
         # engine so every death/progression path observes the same state.
@@ -153,6 +156,7 @@ class GameEngine:
             self.id_factory = InstanceIdFactory(root_seed)
             self.random_events = RandomEventsGenerator()
             self.event_chain_system = EventChainSystem(self.random_events)
+            self.situation_director = SituationDirector(self.rng_streams.stream("director.schedule"))
             self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
 
             # Tests and tooling can use ":memory:" without touching a player's
@@ -400,6 +404,7 @@ class GameEngine:
 
     def _get_player_region_context(self) -> tuple[int, dict]:
         qi_density = 5
+        current_region = None
         context = {
             "actor_id": self.PLAYER_ID,
             "actor_stable_id": getattr(self.player, "stable_id", ""),
@@ -413,41 +418,34 @@ class GameEngine:
         if self.world and self.world.regions and self.player:
             for region in self.world.regions:
                 if region.id == self.player.region_id:
+                    current_region = region
                     qi_density = region.qi_density
                     context.update({
                         "region_name": region.name,
+                        "region_stable_id": region.stable_id,
                         "qi_density": region.qi_density,
                         "danger": region.danger_level,
                     })
                     break
 
             place = self.current_place
-            if place:
-                place_tags = tags_for_place_kind(place.kind)
-                context.update({
-                    "place_id": place.id,
-                    "place_stable_id": place.stable_id,
-                    "place_kind": place.kind,
-                    "place_tags": sorted(place_tags),
-                    "security": {"city": 8, "settlement": 6, "sect": 9}.get(place.kind, 1),
-                    "situation_sources": ([{
-                        "actor_id": f"wildlife:{place.stable_id}",
-                        "current_place_id": place.stable_id,
-                        "source_type": "local_population",
-                        "source_id": place.stable_id,
-                    }] if "beast_habitat" in place_tags else []),
-                })
-
             nearby = []
             for npc in self.world.npcs:
-                if not npc.is_alive or npc.region_id != self.player.region_id:
+                if (
+                    not npc.is_alive
+                    or npc.region_id != self.player.region_id
+                    or not place
+                    or npc.current_place_id != place.id
+                ):
                     continue
                 value, rel_type = self._relationship_snapshot(self.PLAYER_ID, npc.id)
                 rel_obj = self.relationship_manager.get_relationship(self.PLAYER_ID, npc.id)
                 memory = rel_obj.strongest_memory if rel_obj else None
                 nearby.append({
                     "id": npc.id,
+                    "stable_id": npc.stable_id,
                     "name": npc.name,
+                    "current_place_id": npc.current_place_id,
                     "stage": npc.cultivation.stage,
                     "sublevel": npc.cultivation.sublevel,
                     "path": npc.cultivation.path,
@@ -459,10 +457,77 @@ class GameEngine:
                 })
             context["nearby_npcs"] = nearby
 
+            if place:
+                controller = next((
+                    sect for sect in self.world.sects
+                    if sect.get("id") == (place.sect_id or getattr(current_region, "controller_id", None))
+                ), None)
+                witness_ids = [row["stable_id"] for row in nearby]
+                if place.witness_policy in {"public", "public_if_populated"}:
+                    witness_ids.append(f"public:{place.stable_id}")
+                sources = [{
+                    "actor_id": place.stable_id,
+                    "current_place_id": place.stable_id,
+                    "source_type": "place_state",
+                    "source_id": f"source:{place.stable_id}:state",
+                    "owner_actor_id": place.stable_id,
+                    "assigned_actor_ids": [self.player.stable_id],
+                    "observed_tick": self.current_tick,
+                    "source_state_version": self._place_state_versions.get(place.stable_id, 0),
+                    "label": place.name,
+                }]
+                if "beast_habitat" in place.tags:
+                    sources.append({
+                        "actor_id": f"wildlife:{place.stable_id}",
+                        "current_place_id": place.stable_id,
+                        "source_type": "local_population",
+                        "source_id": f"source:{place.stable_id}:wildlife",
+                        "observed_tick": self.current_tick,
+                        "source_state_version": self._place_state_versions.get(place.stable_id, 0),
+                        "label": f"wildlife of {place.name}",
+                    })
+                for row in nearby:
+                    sources.append({
+                        "actor_id": row["stable_id"],
+                        "current_place_id": place.stable_id,
+                        "source_type": "present_actor",
+                        "source_id": row["stable_id"],
+                        "owner_actor_id": row["stable_id"],
+                        "observed_tick": self.current_tick,
+                        "label": row["name"],
+                    })
+                if controller:
+                    sources.append({
+                        "actor_id": controller["stable_id"],
+                        "current_place_id": place.stable_id,
+                        "source_type": "organization",
+                        "source_id": controller["stable_id"],
+                        "owner_actor_id": controller["stable_id"],
+                        "observed_tick": self.current_tick,
+                        "label": controller["name"],
+                    })
+                context.update({
+                    "place_id": place.id,
+                    "place_stable_id": place.stable_id,
+                    "place_name": place.name,
+                    "place_kind": place.kind,
+                    "place_tags": list(place.tags),
+                    "law_level": place.law_level,
+                    "security": place.security,
+                    "witness_ids": witness_ids,
+                    "witness_policy": place.witness_policy,
+                    "controller_stable_id": controller.get("stable_id") if controller else "",
+                    "situation_sources": sources,
+                })
+                if controller:
+                    context["sect"] = controller["name"]
+                    context["sect_stable_id"] = controller["stable_id"]
+
         if self.player and self.player.sect_id and self.world:
             for sect in self.world.sects:
                 if sect.get("id") == self.player.sect_id:
                     context["sect"] = sect.get("name")
+                    context["sect_stable_id"] = sect.get("stable_id")
                     break
         return qi_density, context
 
@@ -706,7 +771,12 @@ class GameEngine:
             return
         if tick - self._last_npc_encounter_tick < PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS:
             return
-        nearby = [npc for npc in self.world.npcs if npc.is_alive and npc.region_id == self.player.region_id]
+        nearby = [
+            npc for npc in self.world.npcs
+            if npc.is_alive
+            and npc.region_id == self.player.region_id
+            and npc.current_place_id == self.player.current_place_id
+        ]
         if not nearby:
             return
         unknown = [npc for npc in nearby if npc.id not in self._known_npc_ids]
@@ -738,7 +808,10 @@ class GameEngine:
     # ------------------------------------------------------------------
     # Procedural events and relationships
     # ------------------------------------------------------------------
-    def _publish_procedural_event(self, event: GameEvent, allow_chain_start: bool) -> None:
+    def _publish_procedural_event(self, event: GameEvent, allow_chain_start: bool) -> bool:
+        situation, accepted = self.situation_director.consider_event(event, self.current_tick)
+        if not accepted:
+            return False
         self._apply_procedural_event_effects(event)
         if allow_chain_start:
             self.event_chain_system.maybe_start_chain(event, self.current_tick)
@@ -758,8 +831,20 @@ class GameEngine:
                 if was_unknown:
                     event.data["new_acquaintance"] = True
 
+        self.situation_director.resolve_event(situation, event)
         prefix = event.to_log_string().replace(f"[Tick {event.timestamp}] ", "")
         self.add_event(event.event_type.value, prefix, event.to_dict())
+        return True
+
+    def get_latest_situation(self) -> dict:
+        record = self.situation_director.latest_visible(important_only=True)
+        return record.to_projection() if record else {}
+
+    def get_situation_history(self, limit: int = 40) -> list[dict]:
+        return [row.to_projection() for row in self.situation_director.records[-max(1, int(limit)):]]
+
+    def dismiss_situation(self, situation_id: str) -> bool:
+        return self.situation_director.dismiss(str(situation_id))
 
     def _apply_procedural_event_effects(self, event: GameEvent) -> None:
         if not self.player:
@@ -1158,9 +1243,13 @@ class GameEngine:
         if self.current_tick - last < 30:
             return []
 
+        attacker_place = self.get_place(attacker.current_place_id)
         nearby = [
             npc for npc in self.world.npcs
-            if npc.is_alive and npc.id != attacker.id and npc.region_id == attacker.region_id
+            if npc.is_alive
+            and npc.id != attacker.id
+            and npc.region_id == attacker.region_id
+            and npc.current_place_id == attacker.current_place_id
         ]
         hostile = []
         for npc in nearby:
@@ -1170,6 +1259,8 @@ class GameEngine:
 
         wants_cultivator = bool(hostile) or (
             nearby
+            and attacker_place is not None
+            and "civilized" not in attacker_place.tags
             and any(trait.value in {"cruel", "vengeful"} for trait in attacker.personality_traits)
             and random.random() < 0.55
         )
@@ -1235,6 +1326,28 @@ class GameEngine:
                     "battle_id": battle_record["id"],
                 },
             }]
+
+        place = attacker_place
+        if not place:
+            return []
+        beast_context = {
+            "actor_stable_id": attacker.stable_id,
+            "place_stable_id": place.stable_id,
+            "place_kind": place.kind,
+            "place_tags": list(place.tags),
+            "law_level": place.law_level,
+            "security": place.security,
+            "current_tick": self.current_tick,
+            "situation_sources": ([{
+                "actor_id": f"wildlife:{place.stable_id}",
+                "current_place_id": place.stable_id,
+                "source_type": "local_population",
+                "source_id": f"source:{place.stable_id}:wildlife",
+                "observed_tick": self.current_tick,
+            }] if "beast_habitat" in place.tags else []),
+        }
+        if not validate_beast_incident_context(beast_context).allowed:
+            return []
 
         region = next((region for region in self.world.regions if region.id == attacker.region_id), None)
         danger = region.danger_level if region else 5

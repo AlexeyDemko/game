@@ -117,6 +117,7 @@ class Character:
 
     region_id: int = 1
     sect_id: Optional[int] = None
+    current_place_id: Optional[int] = None
 
     hp: float = 100.0
     max_hp: float = 100.0
@@ -472,6 +473,7 @@ class Character:
             "luck": self.luck,
             "region_id": self.region_id,
             "sect_id": self.sect_id,
+            "current_place_id": self.current_place_id,
             "hp": self.hp,
             "max_hp": self.max_hp,
             "qi": self.qi,
@@ -506,6 +508,7 @@ class Character:
             luck=data.get("luck", 50),
             region_id=data.get("region_id", 1),
             sect_id=data.get("sect_id"),
+            current_place_id=data.get("current_place_id"),
             hp=data.get("hp", 100.0),
             max_hp=data.get("max_hp", 100.0),
             qi=data.get("qi", 0.0),

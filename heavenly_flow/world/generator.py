@@ -103,7 +103,7 @@ class WorldGenerator:
         places = self._generate_places(regions, sects)
         
         # Step 5: NPCs - generate some NPCs for the world
-        npcs = self._generate_npcs(regions, sects)
+        npcs = self._generate_npcs(regions, sects, places)
         
         # Create World object
         world = World(
@@ -316,7 +316,7 @@ class WorldGenerator:
                 next_id += 1
         return places
     
-    def _generate_npcs(self, regions: list[Region], sects: list[dict]) -> list:
+    def _generate_npcs(self, regions: list[Region], sects: list[dict], places: list) -> list:
         """Generate NPCs for the world (GDD 8.2)."""
         from characters.npc import NPC
         
@@ -351,6 +351,17 @@ class WorldGenerator:
                 sect_id=sect_id,
                 talent=talent,
                 luck=max(10, min(90, int(self.rng.gauss(50, 18)))),
+            )
+            region_places = [place for place in places if place.region_id == region.id]
+            sect_place = next((
+                place for place in region_places
+                if sect_id is not None and place.kind == "sect" and place.sect_id == sect_id
+            ), None)
+            public_places = [place for place in region_places if place.kind in {"city", "settlement"}]
+            npc.current_place_id = (
+                sect_place.id if sect_place
+                else self.rng.choice(public_places or region_places).id if region_places
+                else None
             )
             
             npcs.append(npc)
@@ -492,6 +503,17 @@ class World:
             talent=max(10, min(96, int(random.gauss(34, 17)))),
             luck=max(8, min(98, int(random.gauss(50, 20)))),
         )
+        region_places = [place for place in self.places if place.region_id == region.id]
+        sect_place = next((
+            place for place in region_places
+            if sect_id is not None and place.kind == "sect" and place.sect_id == sect_id
+        ), None)
+        public_places = [place for place in region_places if place.kind in {"city", "settlement"}]
+        npc.current_place_id = (
+            sect_place.id if sect_place
+            else random.choice(public_places or region_places).id if region_places
+            else None
+        )
         self.next_npc_id += 1
         # Truly exceptional new births are rare but keep the world capable of
         # producing future protagonists after old generations die.
@@ -534,6 +556,11 @@ class World:
                 'region_connections': {region.id: list(region.connections) for region in self.regions},
                 'regions': self.regions,
                 'sects': self.sects,
+                'places': self.places,
+                'region_places': {
+                    region.id: [place.id for place in self.places if place.region_id == region.id]
+                    for region in self.regions
+                },
                 'cultivation_system': getattr(engine, 'cultivation_system', None) if engine else None,
                 'engine': engine,
                 'aggressiveness': self.aggressiveness,

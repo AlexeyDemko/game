@@ -381,6 +381,8 @@ class NPC(Character):
         connections = world_state.get('region_connections', {}).get(self.region_id, [])
         if connections and random.random() < 0.34:
             self.region_id = random.choice(connections)
+            destination_places = list(world_state.get('region_places', {}).get(self.region_id, []))
+            self.current_place_id = random.choice(destination_places) if destination_places else None
             # Actual movement may be frequent enough to keep the map alive, but
             # biography only records meaningful journeys at a humane cadence.
             current_tick = int(world_state.get('current_tick', 0))
@@ -410,6 +412,31 @@ class NPC(Character):
             from systems.random_events import get_events_generator
             event_generator = get_events_generator()
 
+        current_place = next((
+            place for place in world_state.get('places', [])
+            if place.id == self.current_place_id
+        ), None)
+        sources = []
+        if current_place:
+            sources.append({
+                'actor_id': current_place.stable_id,
+                'current_place_id': current_place.stable_id,
+                'source_type': 'place_state',
+                'source_id': f"source:{current_place.stable_id}:state",
+                'owner_actor_id': current_place.stable_id,
+                'observed_tick': world_state.get('current_tick', 0),
+                'label': current_place.name,
+            })
+            if 'beast_habitat' in current_place.tags:
+                sources.append({
+                    'actor_id': f"wildlife:{current_place.stable_id}",
+                    'current_place_id': current_place.stable_id,
+                    'source_type': 'local_population',
+                    'source_id': f"source:{current_place.stable_id}:wildlife",
+                    'observed_tick': world_state.get('current_tick', 0),
+                    'label': f"wildlife of {current_place.name}",
+                })
+
         event = event_generator.generate_event(
             character_name=self.name,
             character_stage=self.cultivation.stage,
@@ -424,6 +451,15 @@ class NPC(Character):
                 'region_name': world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}'),
                 'qi_density': world_state.get('region_qi_density', {}).get(self.region_id, 5),
                 'danger': world_state.get('region_danger', {}).get(self.region_id, 5),
+                'place_id': getattr(current_place, 'id', None),
+                'place_stable_id': getattr(current_place, 'stable_id', None),
+                'place_name': getattr(current_place, 'name', ''),
+                'place_kind': getattr(current_place, 'kind', 'unknown'),
+                'place_tags': list(getattr(current_place, 'tags', [])),
+                'law_level': getattr(current_place, 'law_level', 0),
+                'security': getattr(current_place, 'security', 0),
+                'witness_policy': getattr(current_place, 'witness_policy', 'none'),
+                'situation_sources': sources,
             },
             frequency_multiplier=NPC_EVENT_FREQUENCY_MULTIPLIER,
             cooldown_multiplier=NPC_EVENT_COOLDOWN_MULTIPLIER,

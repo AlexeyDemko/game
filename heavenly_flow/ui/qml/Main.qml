@@ -21,6 +21,7 @@ ApplicationWindow {
     property var rebirthStateSafe: gameBridge.rebirthState || ({})
     property var rebirthSummarySafe: (rebirthStateSafe && rebirthStateSafe.summary) ? rebirthStateSafe.summary : ({})
     property var debugStateSafe: gameBridge.debugState || ({})
+    property var latestSituationSafe: gameBridge.latestSituation || ({})
 
     function speedColor(speed) {
         if (speed === "paused") return "#b7485a"
@@ -428,5 +429,18 @@ ApplicationWindow {
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
         }
+    }
+
+    IncidentCard {
+        id: incidentCard
+        anchors.right: parent.right
+        anchors.rightMargin: 24
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: Math.min(440, parent.width - 48)
+        situation: window.latestSituationSafe
+        visible: !!window.latestSituationSafe.situationId && window.rebirthStateSafe.pending !== true
+        z: 70
+        onDismissed: function(situationId) { gameBridge.dismissSituation(situationId) }
     }
 }

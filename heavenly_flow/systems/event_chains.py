@@ -90,6 +90,8 @@ class EventChainSystem:
             followup.data["chain_id"] = chain_id
             followup.data["chain_depth"] = chain.depth
             followup.data["chain_parent"] = chain.last_event.title
+            followup.data["cause_ids"] = [chain.last_event.situation_id]
+            followup.data["chronicle_parent_ids"] = [chain.last_event.situation_id]
             produced.append(followup)
             chain.last_event = followup
 

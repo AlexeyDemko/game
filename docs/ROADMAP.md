@@ -59,13 +59,15 @@ Feature входит в production только если:
 
 Оценка: 3–5 сессий. Зависимость: M0.
 
-- [ ] `PlaceContext`, law/security/tags/witnesses.
-- [ ] `ActorProvenance`, `SituationSpec`, eligibility reason codes.
-- [ ] Current-place propagation for player and event candidates.
-- [ ] Repetition/interruption budgets and causal IDs.
-- [ ] Crane-in-city rejection and explicit exception fixtures.
+- [x] `PlaceContext`, law/security/tags/witnesses.
+- [x] `ActorProvenance`, `SituationSpec`, eligibility reason codes.
+- [x] Current-place propagation for player and event candidates.
+- [x] Repetition/interruption budgets and causal IDs.
+- [x] Crane-in-city rejection and explicit exception fixtures.
 
 Готово: 100% important situations have cause/source/place/eligibility/stakes/resolver/consequence contract; incompatible-place rate = 0.
+
+Статус: выполнено 13 августа 2026. Evidence: `docs/design/baselines/M1_SITUATION_KERNEL.md`, `heavenly_flow/tests/test_m1_situations.py`, `python -m tools.m1_report`.
 
 ### M2 — Combat truth, warning and aftermath
 

@@ -782,6 +782,14 @@ class GameBridge(QObject):
     def pastIncarnations(self) -> list[dict]:
         return list(reversed(self.engine.get_past_incarnations()))
 
+    @Property("QVariantMap", notify=stateChanged)
+    def latestSituation(self) -> dict:
+        return self.engine.get_latest_situation()
+
+    @Property("QVariantList", notify=stateChanged)
+    def situationHistory(self) -> list[dict]:
+        return list(reversed(self.engine.get_situation_history()))
+
     @Property("QVariantList", notify=stateChanged)
     def sects(self) -> list[dict]:
         world = self.engine.world
@@ -805,6 +813,11 @@ class GameBridge(QObject):
     # ------------------------------------------------------------------
     # QML actions
     # ------------------------------------------------------------------
+    @Slot(str)
+    def dismissSituation(self, situation_id: str) -> None:
+        if self.engine.dismiss_situation(situation_id):
+            self.stateChanged.emit()
+
     @Slot(str)
     def setSpeed(self, speed: str) -> None:
         speed_map = {"paused": TimeSpeed.PAUSED, "x1": TimeSpeed.X1, "x2": TimeSpeed.X2, "x4": TimeSpeed.X4, "x8": TimeSpeed.X8}

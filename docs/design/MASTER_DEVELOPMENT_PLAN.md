@@ -281,6 +281,7 @@ flowchart TD
 - DoD: 100% resolved important events имеют cause/source/place/eligibility/result/consequence IDs.
 - Риск: over-modeling; ограничить tags нуждами slice.
 - Не входит: authored story runtime.
+- Статус: выполнено 13 августа 2026; evidence — `design/baselines/M1_SITUATION_KERNEL.md` и `heavenly_flow/tests/test_m1_situations.py`.
 
 ### M2 — Combat truth, warning и interruption (4–6 сессий)
 
