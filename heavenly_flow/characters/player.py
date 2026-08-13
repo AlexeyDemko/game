@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from core.config import ACTIVE_TECHNIQUE_SLOTS, PLAYER_INVENTORY_SLOTS
 from systems.items import Inventory, Item, ItemType
 from systems.techniques import Technique
+from systems.cultivation_methods import CultivationMethod
 
 from .character import Character, CharacterType
 
@@ -51,6 +52,17 @@ class Player(Character):
         self.treasure_find_bonus = 0.0
         self.has_qi_vision = False
         self.death_escape_charges = 0
+        self.current_place_id: Optional[int] = None
+        self.cultivation_method: Optional[CultivationMethod] = None
+        self.debug_immortal = False
+
+    def die(self, cause: str = "unknown", tick: int = 0, killer_id: Optional[int] = None) -> None:
+        """Honor the engine's developer immortality across every damage path."""
+        if self.debug_immortal:
+            self.is_alive = True
+            self.hp = max(1.0, self.max_hp * 0.05)
+            return
+        super().die(cause=cause, tick=tick, killer_id=killer_id)
 
     # ------------------------------------------------------------------
     # Observation / inventory
@@ -222,6 +234,7 @@ class Player(Character):
         treasure_sense = self.luck + self.treasure_find_bonus * 100.0 + fortune_resonance * 100.0
         cultivation_efficiency = (
             self.get_active_technique_multiplier()
+            * (self.cultivation_method.cultivation_multiplier if self.cultivation_method else 1.0)
             * (1.0 + self.cultivation_speed_bonus)
             * self.cultivation_flow
         )
@@ -304,12 +317,16 @@ class Player(Character):
     def cultivate_tick(self, qi_density: int = 5, current_tick: int = 0) -> float:
         if not self.auto_cultivate:
             return 0.0
-        return self.cultivate(
+        method_multiplier = self.cultivation_method.cultivation_multiplier if self.cultivation_method else 1.0
+        gained = self.cultivate(
             qi_density=qi_density,
-            technique_multiplier=None,
+            technique_multiplier=self.get_active_technique_multiplier() * method_multiplier,
             bonuses=self.cultivation_speed_bonus,
             current_tick=current_tick,
         )
+        if self.cultivation_method:
+            self.cultivation_method.practice(gained)
+        return gained
 
     def set_time_speed(self, speed: str) -> bool:
         from core.config import TIME_SPEEDS
@@ -354,5 +371,7 @@ class Player(Character):
             "treasure_find_bonus": self.treasure_find_bonus,
             "has_qi_vision": self.has_qi_vision,
             "death_escape_charges": self.death_escape_charges,
+            "current_place_id": self.current_place_id,
+            "cultivation_method": self.cultivation_method.to_dict() if self.cultivation_method else None,
         })
         return data

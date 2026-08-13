@@ -301,7 +301,7 @@ class Character:
         bonus = 0.0
         for technique in self.get_active_techniques():
             bonus += (
-                technique.cultivation_bonus
+                (technique.cultivation_bonus + technique.growth_bonus("cultivation_bonus"))
                 * technique.mastery_factor
                 * self._technique_build_factor(technique)
             )
@@ -312,10 +312,10 @@ class Character:
         modifiers = {"attack": 0.0, "defense": 0.0, "speed": 0.0, "qi_efficiency": 0.0}
         for technique in self.get_active_techniques():
             factor = technique.mastery_factor * self._technique_build_factor(technique)
-            modifiers["attack"] += technique.attack_bonus * factor
-            modifiers["defense"] += technique.defense_bonus * factor
-            modifiers["speed"] += technique.speed_bonus * factor
-            modifiers["qi_efficiency"] += technique.qi_efficiency * factor
+            modifiers["attack"] += (technique.attack_bonus + technique.growth_bonus("attack_bonus")) * factor
+            modifiers["defense"] += (technique.defense_bonus + technique.growth_bonus("defense_bonus")) * factor
+            modifiers["speed"] += (technique.speed_bonus + technique.growth_bonus("speed_bonus")) * factor
+            modifiers["qi_efficiency"] += (technique.qi_efficiency + technique.growth_bonus("qi_efficiency")) * factor
         return {key: min(0.85, value) for key, value in modifiers.items()}
 
     def practice_active_techniques(self, amount: float, tick: int = 0, reason: str = "use") -> List[Technique]:

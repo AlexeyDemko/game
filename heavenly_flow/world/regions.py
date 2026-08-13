@@ -33,6 +33,8 @@ class Region:
     controller_id: Optional[int] = None
     hidden_locations: int = 0
     connections: list[int] = field(default_factory=list)  # Connected region IDs
+    map_x: float = 0.5
+    map_y: float = 0.5
     
     # Landscape types from GDD 5.2
     LANDSCAPE_TYPES = [
@@ -87,6 +89,8 @@ class Region:
             'controller_id': self.controller_id,
             'hidden_locations': self.hidden_locations,
             'connections': self.connections,
+            'map_x': self.map_x,
+            'map_y': self.map_y,
         }
     
     @classmethod

@@ -242,6 +242,21 @@ ITEMS_DATABASE: Dict[str, Item] = {
         stage_requirement=1,
         stackable=True,
     ),
+    "five_color_essence": Item(
+        name="Five-Color Essence", item_type=ItemType.MATERIAL, rarity=ItemRarity.COMMON,
+        description="A cheap blend of five elemental residues used to mend incomplete circulation diagrams.",
+        effect_description="Required by Five Elements cultivation methods", stackable=True,
+    ),
+    "moon_dew": Item(
+        name="Moon Dew", item_type=ItemType.MATERIAL, rarity=ItemRarity.COMMON,
+        description="Dew gathered before sunrise while a trace of Yin remains in the air.",
+        effect_description="Required by Yin–Yang cultivation methods", stackable=True,
+    ),
+    "refined_iron_sand": Item(
+        name="Refined Iron Sand", item_type=ItemType.MATERIAL, rarity=ItemRarity.COMMON,
+        description="Fine iron grains used to abrade and temper a novice cultivator's body.",
+        effect_description="Required by Body Tempering cultivation methods", stackable=True,
+    ),
 }
 
 

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication
 from core.engine import GameEngine
 from core.time_system import TimeSpeed
 from ui.qml_bridge import GameBridge
-from ui.rebirth_screen import RebirthDialog
+from ui.start_menu import StartMenuDialog
 
 
 def setup_logging() -> None:
@@ -38,8 +38,8 @@ def main() -> None:
     """Create the simulation, expose it to QML and run the Qt event loop."""
     setup_logging()
 
-    # QApplication is intentionally kept instead of QGuiApplication for the first
-    # QML iteration because the initial/rebirth chooser is still a QDialog. The
+    # QApplication is intentionally kept instead of QGuiApplication because the
+    # small launcher is a QDialog. The
     # main game window itself is now 100% Qt Quick/QML.
     # We intentionally customize Button backgrounds/contentItems in QML.
     # Native Windows/macOS styles do not support those overrides reliably, so
@@ -52,16 +52,14 @@ def main() -> None:
 
     engine = GameEngine()
 
-    # The initial dialog is only the first-incarnation blessing chooser. Later
-    # deaths/rebirths are handled by the QML life-end overlay without reopening it.
-    rebirth_dialog = RebirthDialog(is_first_time=True)
-    if rebirth_dialog.exec() != RebirthDialog.Accepted:
+    start_menu = StartMenuDialog()
+    if start_menu.exec() != StartMenuDialog.Accepted:
         sys.exit(0)
 
-    selected_bonuses = rebirth_dialog.get_selected_bonuses()
-    logging.info("Player selected bonuses: %s", selected_bonuses)
-
-    if not engine.initialize(seed=None, selected_bonuses=selected_bonuses):
+    # First-incarnation blessings were flat, context-free stat picks. New games
+    # begin evenly; meaningful build choices are earned through methods, places
+    # and later rebirths.
+    if not engine.initialize(seed=None, selected_bonuses=[]):
         logging.error("Failed to initialize engine")
         sys.exit(1)
 

@@ -11,7 +11,12 @@ from enum import Enum
 from typing import Dict, List, Optional, Tuple
 
 from utils.random_gen import RandomGen
-from core.config import COMBAT_DAMAGE_MULTIPLIER, COMBAT_MAX_TURNS
+from core.config import (
+    COMBAT_DAMAGE_MULTIPLIER,
+    COMBAT_DEFEND_HP_THRESHOLD,
+    COMBAT_FLEE_HP_THRESHOLD,
+    COMBAT_MAX_TURNS,
+)
 
 
 class CombatAction(Enum):
@@ -133,10 +138,12 @@ class Combatant:
 
     def choose_action(self, opponent: "Combatant") -> Tuple[CombatAction, Optional[object]]:
         hp_ratio = self.current_hp / max(1, self.max_hp)
-        if hp_ratio < 0.18 and self.flee_attempts < 2:
+        # Retreat should be a dramatic last resort, not the default ending of
+        # every short duel. One attempt is allowed only near collapse.
+        if hp_ratio < COMBAT_FLEE_HP_THRESHOLD and self.flee_attempts < 1:
             self.flee_attempts += 1
             return CombatAction.FLEE, None
-        if hp_ratio < 0.30 and self.flee_attempts >= 2:
+        if hp_ratio < COMBAT_DEFEND_HP_THRESHOLD and self.flee_attempts >= 1:
             return CombatAction.DEFEND, None
 
         usable = [skill for skill in self.skills if skill.can_use(self.current_qi)]
@@ -253,8 +260,8 @@ class CombatSystem:
 
     def attempt_flee(self, fleeing: Combatant, pursuer: Combatant) -> bool:
         speed_diff = fleeing.get_effective_stat("speed") - pursuer.get_effective_stat("speed")
-        chance = 0.24 + speed_diff / 120.0 + fleeing.flee_attempts * 0.12
-        return self.rng.random() < max(0.08, min(0.82, chance))
+        chance = 0.16 + speed_diff / 150.0
+        return self.rng.random() < max(0.05, min(0.55, chance))
 
     def execute_battle(
         self,

@@ -87,6 +87,8 @@ class Technique:
     synergy_element: str = ""
     conflict_element: str = ""
     move: Optional[TechniqueMove] = None
+    drawback: str = ""
+    growth_steps: List[Dict] = field(default_factory=list)
     active: bool = False
     history: List[Dict] = field(default_factory=list)
 
@@ -128,16 +130,34 @@ class Technique:
     def passive_summary(self) -> str:
         parts = []
         if self.cultivation_bonus:
-            parts.append(f"Cultivation +{self.cultivation_bonus * 100:.0f}%")
+            parts.append(f"Cultivation {self.cultivation_bonus * 100:+.0f}%")
         if self.attack_bonus:
-            parts.append(f"Attack +{self.attack_bonus * 100:.0f}%")
+            parts.append(f"Attack {self.attack_bonus * 100:+.0f}%")
         if self.defense_bonus:
-            parts.append(f"Defense +{self.defense_bonus * 100:.0f}%")
+            parts.append(f"Defense {self.defense_bonus * 100:+.0f}%")
         if self.speed_bonus:
-            parts.append(f"Speed +{self.speed_bonus * 100:.0f}%")
+            parts.append(f"Speed {self.speed_bonus * 100:+.0f}%")
         if self.qi_efficiency:
-            parts.append(f"Qi efficiency +{self.qi_efficiency * 100:.0f}%")
+            parts.append(f"Qi efficiency {self.qi_efficiency * 100:+.0f}%")
         return " • ".join(parts) or "No passive bonus"
+
+    def growth_bonus(self, stat: str) -> float:
+        """Return bonuses earned from technique-specific mastery insights."""
+        return sum(
+            float(step.get(stat, 0.0))
+            for step in self.growth_steps
+            if self.mastery >= int(step.get("mastery", 99))
+        )
+
+    def next_growth_summary(self) -> str:
+        locked = sorted(
+            (step for step in self.growth_steps if self.mastery < int(step.get("mastery", 99))),
+            key=lambda step: int(step.get("mastery", 99)),
+        )
+        if not locked:
+            return "All recorded insights unlocked"
+        step = locked[0]
+        return f"Mastery {step.get('mastery')}: {step.get('name', 'new insight')} — {step.get('description', '')}"
 
     def to_dict(self) -> Dict:
         return {
@@ -160,6 +180,8 @@ class Technique:
             "synergy_element": self.synergy_element,
             "conflict_element": self.conflict_element,
             "move": self.move.to_dict() if self.move else None,
+            "drawback": self.drawback,
+            "growth_steps": list(self.growth_steps),
             "active": self.active,
             "history": list(self.history),
         }
@@ -187,6 +209,8 @@ class Technique:
             synergy_element=data.get("synergy_element", ""),
             conflict_element=data.get("conflict_element", ""),
             move=TechniqueMove.from_dict(move_data) if move_data else None,
+            drawback=data.get("drawback", ""),
+            growth_steps=list(data.get("growth_steps", [])),
             active=bool(data.get("active", False)),
             history=list(data.get("history", [])),
         )
@@ -311,3 +335,59 @@ class ProceduralTechniqueFactory:
         )
         technique.history.append({"tick": 0, "type": "created", "creator": creator, "place": place})
         return technique
+
+
+def create_starter_techniques() -> List[Technique]:
+    """The three disgraced manuals available to an unaffiliated beginner.
+
+    They are intentionally weak at mastery 1, but each teaches a different way
+    of improving. This makes the first technique a build seed instead of a flat
+    multiplier that is discarded without thought.
+    """
+    return [
+        Technique(
+            name="Cracked Reed Breathing",
+            paths=["Soul"], element="Wood", concept="Breath", philosophy="Wandering",
+            rarity=ItemRarity.COMMON,
+            origin="Copied from a rain-damaged village scroll. Proper sects use it to teach children how not to choke on qi.",
+            creator="Unknown village healer",
+            cultivation_bonus=0.02, qi_efficiency=0.01,
+            drawback="Leaking circulation: almost no combat power before deeper insight.",
+            move=TechniqueMove("Reed-Swaying Exhale", "A weak pulse of qi that disrupts balance.", 10, 6),
+            growth_steps=[
+                {"mastery": 3, "name": "Hollow Reed", "description": "Qi cost −4%", "qi_efficiency": 0.04},
+                {"mastery": 6, "name": "Roots Below Mud", "description": "Cultivation +6%", "cultivation_bonus": 0.06},
+                {"mastery": 9, "name": "Reed Survives the Storm", "description": "Speed +7%", "speed_bonus": 0.07},
+            ],
+        ),
+        Technique(
+            name="Crooked Iron Skin Primer",
+            paths=["Body"], element="Metal", concept="Body", philosophy="Warrior",
+            rarity=ItemRarity.COMMON,
+            origin="A rejected guard-school primer with half the diagrams printed backwards.",
+            creator="Instructor Bo",
+            cultivation_bonus=0.01, defense_bonus=0.04, speed_bonus=-0.02,
+            drawback="Stiff meridians: −2% speed until the crooked forms are understood.",
+            move=TechniqueMove("Bent-Iron Shoulder", "An inelegant shoulder check performed behind a hardened guard.", 12, 7),
+            growth_steps=[
+                {"mastery": 3, "name": "Accept the Crookedness", "description": "Defense +5%", "defense_bonus": 0.05},
+                {"mastery": 6, "name": "Iron Through Marrow", "description": "Cultivation +5%", "cultivation_bonus": 0.05},
+                {"mastery": 9, "name": "Unbroken Gate", "description": "Attack +8%, defense +7%", "attack_bonus": 0.08, "defense_bonus": 0.07},
+            ],
+        ),
+        Technique(
+            name="Thirteen Blunt Edge Motions",
+            paths=["Sword"], element="Metal", concept="Sword", philosophy="Wandering",
+            rarity=ItemRarity.COMMON,
+            origin="A pawnshop manual mocked for containing thirteen ways to swing and none to cut.",
+            creator="Failed Disciple Ren",
+            cultivation_bonus=0.01, attack_bonus=0.04, defense_bonus=-0.02,
+            drawback="Open stance: −2% defense while relying on crude momentum.",
+            move=TechniqueMove("Third Motion: Heavy Knock", "The flat of the blade lands like a wooden club.", 13, 8),
+            growth_steps=[
+                {"mastery": 3, "name": "Edge Is Intent", "description": "Attack +5%", "attack_bonus": 0.05},
+                {"mastery": 6, "name": "Fourteenth Motion", "description": "Speed +5%", "speed_bonus": 0.05},
+                {"mastery": 9, "name": "Nothing Blunt Beneath Heaven", "description": "Attack +10%", "attack_bonus": 0.10},
+            ],
+        ),
+    ]

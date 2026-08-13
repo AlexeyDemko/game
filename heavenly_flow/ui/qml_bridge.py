@@ -7,6 +7,7 @@ through GameEngine, keeping the Python simulation independent from Qt.
 from __future__ import annotations
 
 import math
+import time
 from typing import Optional
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
@@ -27,14 +28,20 @@ class GameBridge(QObject):
         super().__init__(parent)
         self.engine = engine
         self._selected_region_id: Optional[int] = None
+        self._selected_place_id: Optional[int] = None
         self._selected_npc_id: Optional[int] = None
         self._selected_item_name: Optional[str] = None
         self._inventory_category = "All"
         self._fate_category = "Living"
         self._selected_battle_id: Optional[int] = None
         self._rebirth_snapshot_emitted = False
+        # Map coordinates are presentation state rather than simulation state.
+        # Keeping them here lets a tracked NPC finish a visible journey even
+        # when the accelerated simulation has already made several decisions.
+        self._entity_motion: dict[int, dict] = {}
         if self.engine.player:
             self._selected_region_id = self.engine.player.region_id
+            self._selected_place_id = self.engine.player.current_place_id
 
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self.refresh)
@@ -91,11 +98,70 @@ class GameBridge(QObject):
         world = self.engine.world
         if not world or not world.regions:
             return {}
-        positions = {}
-        for index, region in enumerate(world.regions):
-            angle = -math.pi / 2 + 2 * math.pi * index / max(1, len(world.regions))
-            positions[region.id] = (0.50 + math.cos(angle) * 0.34, 0.50 + math.sin(angle) * 0.31)
-        return positions
+        # Geography owns stable coordinates; UI, travel time and markers all
+        # consume the same source of truth.
+        return {region.id: (region.map_x, region.map_y) for region in world.regions}
+
+    @staticmethod
+    def _npc_map_target(npc_id: int, region_id: int, positions: dict[int, tuple[float, float]]) -> tuple[float, float]:
+        """Return a stable personal offset inside a region.
+
+        The previous implementation included the current simulation tick in the
+        angle, so every UI refresh supplied a new destination. At high speed the
+        destination could also reverse before QML finished its animation.
+        """
+        rx, ry = positions[region_id]
+        phase = npc_id * 1.77
+        radius = 0.028 + (npc_id % 4) * 0.006
+        return (
+            max(0.04, min(0.96, rx + math.cos(phase) * radius)),
+            max(0.06, min(0.94, ry + math.sin(phase * 1.13) * radius)),
+        )
+
+    def _npc_presentation_position(
+        self,
+        npc,
+        positions: dict[int, tuple[float, float]],
+        now: float,
+    ) -> tuple[float, float, int]:
+        """Advance an NPC marker towards its stable region target in real time."""
+        state = self._entity_motion.get(npc.id)
+        if state is None:
+            x, y = self._npc_map_target(npc.id, npc.region_id, positions)
+            state = {
+                "x": x, "y": y, "target_x": x, "target_y": y,
+                "region_id": npc.region_id, "pending_region_id": None,
+                "pending_tick": self.engine.current_tick, "updated_at": now,
+            }
+            self._entity_motion[npc.id] = state
+
+        # Do not retarget a marker while it is still crossing the map. This is
+        # what removes the rapid A→B→A reversal seen at ×4/×8 simulation speed.
+        distance_to_target = math.hypot(state["target_x"] - state["x"], state["target_y"] - state["y"])
+        if npc.region_id != state["region_id"] and distance_to_target <= 0.012:
+            if state["pending_region_id"] != npc.region_id:
+                state["pending_region_id"] = npc.region_id
+                state["pending_tick"] = self.engine.current_tick
+            elif self.engine.current_tick - state["pending_tick"] >= 3:
+                target_x, target_y = self._npc_map_target(npc.id, npc.region_id, positions)
+                state.update({
+                    "target_x": target_x, "target_y": target_y,
+                    "region_id": npc.region_id, "pending_region_id": None,
+                })
+        elif npc.region_id == state["region_id"]:
+            state["pending_region_id"] = None
+
+        elapsed = max(0.0, min(0.35, now - state["updated_at"]))
+        dx = state["target_x"] - state["x"]
+        dy = state["target_y"] - state["y"]
+        distance = math.hypot(dx, dy)
+        if distance > 0.0001 and elapsed > 0.0:
+            # About five seconds for a long journey across the first map.
+            step = min(distance, 0.13 * elapsed)
+            state["x"] += dx / distance * step
+            state["y"] += dy / distance * step
+        state["updated_at"] = now
+        return state["x"], state["y"], state["region_id"]
 
     @Property("QVariantList", notify=stateChanged)
     def regions(self) -> list[dict]:
@@ -144,6 +210,45 @@ class GameBridge(QObject):
         return result
 
     @Property("QVariantList", notify=stateChanged)
+    def places(self) -> list[dict]:
+        world = self.engine.world
+        if not world:
+            return []
+        current_id = getattr(self.engine.player, "current_place_id", None)
+        travelling = self.engine.travel_status()
+        active_targets = {quest.get("target_place_id") for quest in self.engine.player.active_quests if quest.get("state") == "active"}
+        return_targets = {quest.get("giver_place_id") for quest in self.engine.player.active_quests if quest.get("state") == "return"}
+        return [{
+            "id": place.id, "name": place.name, "kind": place.kind,
+            "regionId": place.region_id, "x": place.map_x, "y": place.map_y,
+            "danger": place.danger, "services": list(place.services),
+            "selected": place.id == self._selected_place_id,
+            "playerHere": place.id == current_id and not travelling.get("active"),
+            "locked": not self.engine.can_enter_place(place),
+            "accessRealm": place.access_realm,
+            "questTarget": place.id in active_targets or place.id in return_targets,
+        } for place in world.places if place.discovered]
+
+    @Property("QVariantList", notify=stateChanged)
+    def placeConnections(self) -> list[dict]:
+        world = self.engine.world
+        if not world:
+            return []
+        result = []
+        for region in world.regions:
+            regional = [place for place in world.places if place.region_id == region.id and place.discovered]
+            hub = next((place for place in regional if place.kind in {"city", "settlement"}), None)
+            if hub:
+                for place in regional:
+                    if place.id != hub.id:
+                        result.append({"x1": hub.map_x, "y1": hub.map_y, "x2": place.map_x, "y2": place.map_y, "major": False})
+        hubs = [next((place for place in world.places if place.region_id == region.id and place.kind in {"city", "settlement"}), None) for region in world.regions]
+        for index in range(len(hubs) - 1):
+            if hubs[index] and hubs[index + 1]:
+                result.append({"x1": hubs[index].map_x, "y1": hubs[index].map_y, "x2": hubs[index + 1].map_x, "y2": hubs[index + 1].map_y, "major": True})
+        return result
+
+    @Property("QVariantList", notify=stateChanged)
     def worldEntities(self) -> list[dict]:
         world = self.engine.world
         if not world:
@@ -151,30 +256,59 @@ class GameBridge(QObject):
         positions = self._region_positions()
         known_ids = {npc.id for npc in self.engine.get_known_npcs()}
         tracked_ids = set(self.engine.player.tracked_npcs) if self.engine.player else set()
-        tick = self.engine.current_tick
+        now = time.monotonic()
         entities = []
+        # The map is an overview, not a crowd simulator. Always show tracked and
+        # known fated people, plus one known representative per region.
+        representatives = {}
         for npc in world.npcs:
-            if not npc.is_alive or npc.region_id not in positions:
+            if npc.is_alive and npc.id in known_ids:
+                current = representatives.get(npc.region_id)
+                strength = (npc.cultivation.stage, npc.cultivation.sublevel, npc.talent)
+                if current is None or strength > current[0]:
+                    representatives[npc.region_id] = (strength, npc.id)
+        visible_ids = set(tracked_ids)
+        visible_ids.update(row[1] for row in representatives.values())
+        visible_ids.update(npc.id for npc in world.npcs if npc.is_alive and npc.is_fated and npc.id in known_ids)
+        live_ids = {npc.id for npc in world.npcs if npc.is_alive}
+        for stale_id in set(self._entity_motion) - live_ids:
+            self._entity_motion.pop(stale_id, None)
+        for npc in world.npcs:
+            if not npc.is_alive or npc.region_id not in positions or npc.id not in visible_ids:
                 continue
-            rx, ry = positions[npc.region_id]
-            phase = npc.id * 1.77 + tick * 0.035
-            radius = 0.025 + (npc.id % 4) * 0.006
+            x, y, presented_region_id = self._npc_presentation_position(npc, positions, now)
             entities.append({
                 "id": npc.id,
                 "name": npc.name if npc.id in known_ids else "Unknown cultivator",
                 "known": npc.id in known_ids,
                 "tracked": npc.id in tracked_ids,
                 "fated": bool(npc.is_fated and npc.id in known_ids),
-                "regionId": npc.region_id,
-                "x": max(0.04, min(0.96, rx + math.cos(phase) * radius)),
-                "y": max(0.06, min(0.94, ry + math.sin(phase * 1.13) * radius)),
+                "fateColor": getattr(npc, "fate_color", "#70809b"),
+                "path": npc.cultivation.path,
+                "realm": npc.cultivation.get_stage_name(),
+                "regionId": presented_region_id,
+                "x": x,
+                "y": y,
             })
         if self.engine.player and self.engine.player.region_id in positions:
-            x, y = positions[self.engine.player.region_id]
+            travel = self.engine.travel_status()
+            current_place = self.engine.current_place
+            if travel.get("active"):
+                progress = travel.get("progress", 0.0) / 100.0
+                x = travel["fromX"] + (travel["toX"] - travel["fromX"]) * progress
+                y = travel["fromY"] + (travel["toY"] - travel["fromY"]) * progress
+            elif current_place:
+                x, y = current_place.map_x, current_place.map_y
+            else:
+                x, y = positions[self.engine.player.region_id]
             entities.append({
                 "id": -1, "name": self.engine.player.name, "known": True, "tracked": True,
-                "fated": True, "player": True, "regionId": self.engine.player.region_id,
-                "x": x - 0.035, "y": y + 0.035,
+                "fated": True, "player": True, "fateColor": "#f3c866",
+                "path": self.engine.player.cultivation.path,
+                "realm": self.engine.player.cultivation.get_stage_name(),
+                "activity": getattr(self.engine.player, "activity", "cultivate"),
+                "regionId": self.engine.player.region_id,
+                "x": x, "y": y - 0.018,
             })
         return entities
 
@@ -218,6 +352,36 @@ class GameBridge(QObject):
             "canTravel": bool(self.engine.player and region.id != self.engine.player.region_id and region.id in next((row.connections for row in world.regions if row.id == self.engine.player.region_id), [])),
         }
 
+    @Property("QVariantMap", notify=stateChanged)
+    def selectedPlace(self) -> dict:
+        place = self.engine.get_place(self._selected_place_id)
+        if not place:
+            return {}
+        region = next((row for row in self.engine.world.regions if row.id == place.region_id), None)
+        current = self.engine.current_place
+        quest = self.engine.get_available_quest(place.id)
+        return {
+            "id": place.id, "name": place.name, "kind": place.kind.title(),
+            "kindKey": place.kind, "region": region.name if region else "Unknown",
+            "description": place.description, "danger": place.danger,
+            "services": " • ".join(place.services) or "No services",
+            "playerHere": bool(current and current.id == place.id and not self.engine.travel_status().get("active")),
+            "canTravel": bool(not self.engine.travel_status().get("active") and (not current or current.id != place.id) and self.engine.can_enter_place(place)),
+            "locked": not self.engine.can_enter_place(place),
+            "lockReason": f"Requires realm {place.access_realm} or sect recognition" if not self.engine.can_enter_place(place) else "",
+            "hasShop": "Shop" in place.services or "Pill Pavilion" in place.services,
+            "hasQuestBoard": "Quest Board" in place.services,
+            "quest": dict(quest) if quest else {},
+        }
+
+    @Property("QVariantList", notify=stateChanged)
+    def shopStock(self) -> list[dict]:
+        return self.engine.get_shop_stock(self._selected_place_id) if self._selected_place_id else []
+
+    @Property("QVariantList", notify=stateChanged)
+    def activeQuests(self) -> list[dict]:
+        return list(self.engine.player.active_quests) if self.engine.player else []
+
     # ------------------------------------------------------------------
     # Player/build
     # ------------------------------------------------------------------
@@ -228,6 +392,9 @@ class GameBridge(QObject):
             return {}
         pill_bonus = player.inventory.get_breakthrough_bonus(player.cultivation.stage)
         chance = self.engine.cultivation_system.get_breakthrough_chance(player, pill_bonus) if player.cultivation.can_breakthrough() else 0.0
+        travel = self.engine.travel_status()
+        current_place = self.engine.current_place
+        stones = player.inventory.get_item("Basic Spirit Stone")
         return {
             "name": player.name, "age": round(player.exact_age, 1),
             "lifespan": round(player.lifespan_years, 1), "yearsRemaining": round(player.years_remaining, 1),
@@ -240,11 +407,33 @@ class GameBridge(QObject):
             "hp": round(player.hp, 1), "maxHp": round(player.max_hp, 1),
             "qi": round(player.qi, 1), "maxQi": round(player.max_qi, 1),
             "region": self.engine.get_region_name(player.region_id),
+            "place": current_place.name if current_place else "On the road",
+            "spiritStones": stones.quantity if stones else 0,
+            "travelling": travel.get("active", False), "travelProgress": travel.get("progress", 0.0),
+            "travelTarget": travel.get("target", ""), "travelHours": travel.get("hoursRemaining", 0),
             "techniqueCount": len(player.techniques), "activeTechniqueCount": len(player.active_technique_ids),
             "inventorySlots": player.inventory.used_slots, "inventoryMax": player.inventory.max_slots,
             "breakthroughChance": round(chance * 100.0, 1), "canBreakthrough": player.cultivation.can_breakthrough(),
             "eyeReady": self.engine.is_heavenly_eye_available(), "eyeStatus": self.engine.heavenly_eye_status(),
             "pity": self.engine.gacha_system.pity_counter, "daoPoints": player.dao_points, "rebirths": player.rebirth_count,
+        }
+
+    @Property("QVariantMap", notify=stateChanged)
+    def cultivationMethod(self) -> dict:
+        method = self.engine.player.cultivation_method if self.engine.player else None
+        if not method:
+            return {}
+        resource = self.engine.player.inventory.get_item(method.resource_name)
+        return {
+            "id": method.method_id, "name": method.name, "archetype": method.archetype,
+            "grade": method.grade, "principle": method.principle, "flaw": method.flaw,
+            "level": method.level, "insight": round(method.insight_progress, 1),
+            "refinements": method.refinements, "maxRefinements": method.max_refinements,
+            "multiplier": round(method.cultivation_multiplier, 3),
+            "resource": method.resource_name, "resourceOwned": resource.quantity if resource else 0,
+            "resourceNeeded": method.resource_per_refinement,
+            "nextCondition": method.next_condition,
+            "canRefine": method.can_refine(self.engine.player.inventory),
         }
 
     @Property("QVariantList", notify=stateChanged)
@@ -313,6 +502,8 @@ class GameBridge(QObject):
                 "origin": technique.origin,
                 "conflict": technique.conflict_element or "None",
                 "synergy": technique.synergy_element or "None",
+                "drawback": technique.drawback or "None recorded",
+                "nextGrowth": technique.next_growth_summary(),
             })
         result.sort(key=lambda row: (not row["active"], -next(t.rarity.rank for t in player.techniques if t.technique_id == row["id"]), row["name"]))
         return result
@@ -390,13 +581,22 @@ class GameBridge(QObject):
         player = self.engine.player
         if not player:
             return {}
+        pity = self.engine.gacha_system.pity_counter
+        next_milestone = 10 if pity < 10 else (25 if pity < 25 else 50)
         return {
             "slots": player.inventory.used_slots,
             "maxSlots": player.inventory.max_slots,
             "items": len(player.inventory),
-            "pity": self.engine.gacha_system.pity_counter,
+            "pity": pity,
+            "nextPityMilestone": next_milestone,
             "eyeReady": self.engine.is_heavenly_eye_available(),
             "category": self._inventory_category,
+            "debtDescription": (
+                "Heavenly Debt is the Heavenly Eye's pity. Each omen that does not "
+                "resolve into a sufficiently rare treasure deepens the debt; at "
+                "milestones the Eye raises the minimum rarity of a future omen. "
+                "Your current realm still caps the highest treasure fate may reveal."
+            ),
         }
 
     # ------------------------------------------------------------------
@@ -544,8 +744,10 @@ class GameBridge(QObject):
 
     @Property("QVariantList", notify=stateChanged)
     def battles(self) -> list[dict]:
+        # Battle Observatory belongs to the player's story. NPC-only fights stay
+        # in their Fate Chronicles/world simulation rather than flooding this page.
         rows = []
-        for battle in reversed(self.engine.get_battles()):
+        for battle in reversed(self.engine.get_player_battles()):
             rows.append({
                 "id": battle["id"], "day": battle["tick"] // 24 + 1, "hour": battle["tick"] % 24,
                 "region": battle["region"], "left": battle["left"]["name"], "right": battle["right"]["name"],
@@ -556,10 +758,10 @@ class GameBridge(QObject):
     @Property("QVariantMap", notify=stateChanged)
     def selectedBattle(self) -> dict:
         if self._selected_battle_id is None:
-            battles = self.engine.get_battles(1)
+            battles = self.engine.get_player_battles(1)
             battle = battles[-1] if battles else None
         else:
-            battle = self.engine.get_battle(self._selected_battle_id)
+            battle = self.engine.get_player_battle(self._selected_battle_id)
         if not battle:
             return {}
         log = [
@@ -571,6 +773,10 @@ class GameBridge(QObject):
     @Property("QVariantMap", notify=stateChanged)
     def rebirthState(self) -> dict:
         return self.engine.get_rebirth_state()
+
+    @Property("QVariantMap", notify=stateChanged)
+    def debugState(self) -> dict:
+        return self.engine.get_debug_state()
 
     @Property("QVariantList", notify=stateChanged)
     def pastIncarnations(self) -> list[dict]:
@@ -607,6 +813,26 @@ class GameBridge(QObject):
             self.stateChanged.emit()
 
     @Slot()
+    def toggleDebugCultivation(self) -> None:
+        enabled = self.engine.toggle_debug_cultivation()
+        self._notify(f"Cultivation ×10 {'enabled' if enabled else 'disabled'}.", True)
+
+    @Slot()
+    def toggleDebugImmortality(self) -> None:
+        enabled = self.engine.toggle_debug_immortality()
+        self._notify(f"Debug immortality {'enabled' if enabled else 'disabled'}.", True)
+
+    @Slot()
+    def toggleDebugAutoBreakthrough(self) -> None:
+        enabled = self.engine.toggle_debug_auto_breakthrough()
+        self._notify(f"Automatic breakthroughs {'enabled' if enabled else 'disabled'}.", True)
+
+    @Slot()
+    def debugKillPlayer(self) -> None:
+        success, message = self.engine.debug_kill_player()
+        self._notify(message, success)
+
+    @Slot()
     def attemptBreakthrough(self) -> None:
         success, message = self.engine.attempt_player_breakthrough(use_item=True)
         self._notify(message, success)
@@ -624,6 +850,45 @@ class GameBridge(QObject):
     def selectRegion(self, region_id: int) -> None:
         self._selected_region_id = int(region_id)
         self.stateChanged.emit()
+
+    @Slot(int)
+    def selectPlace(self, place_id: int) -> None:
+        place = self.engine.get_place(place_id)
+        if not place:
+            return
+        self._selected_place_id = place.id
+        self._selected_region_id = place.region_id
+        self.stateChanged.emit()
+
+    @Slot(int)
+    def travelToPlace(self, place_id: int) -> None:
+        success, message = self.engine.travel_player_to_place(place_id)
+        self._notify(message, success)
+
+    @Slot(int, str)
+    def buyShopItem(self, place_id: int, item_key: str) -> None:
+        success, message = self.engine.buy_shop_item(place_id, item_key)
+        self._notify(message, success)
+
+    @Slot(int)
+    def sellCommonJunk(self, place_id: int) -> None:
+        success, message = self.engine.sell_common_junk(place_id)
+        self._notify(message, success)
+
+    @Slot(str)
+    def acceptQuest(self, quest_id: str) -> None:
+        success, message = self.engine.accept_place_quest(quest_id)
+        self._notify(message, success)
+
+    @Slot(str)
+    def claimQuest(self, quest_id: str) -> None:
+        success, message = self.engine.claim_place_quest(quest_id)
+        self._notify(message, success)
+
+    @Slot()
+    def refineCultivationMethod(self) -> None:
+        success, message = self.engine.refine_player_cultivation_method()
+        self._notify(message, success)
 
     @Slot(int)
     def selectNpc(self, npc_id: int) -> None:
@@ -663,7 +928,8 @@ class GameBridge(QObject):
 
     @Slot(int)
     def selectBattle(self, battle_id: int) -> None:
-        self._selected_battle_id = int(battle_id)
+        battle = self.engine.get_player_battle(int(battle_id))
+        self._selected_battle_id = int(battle_id) if battle else None
         self.stateChanged.emit()
 
     @Slot(str, str, str)
@@ -671,6 +937,7 @@ class GameBridge(QObject):
         success, message = self.engine.complete_rebirth(perk_id, technique_id, item_name)
         if success and self.engine.player:
             self._selected_region_id = self.engine.player.region_id
+            self._selected_place_id = self.engine.player.current_place_id
             self._selected_npc_id = None
             self._rebirth_snapshot_emitted = False
         self._notify(message, success)

@@ -12,20 +12,37 @@ Item {
 
         GlassPanel {
             Layout.fillWidth: true
-            Layout.preferredHeight: 58
+            Layout.preferredHeight: 82
 
-            RowLayout {
+            ColumnLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
-                spacing: 16
+                anchors.topMargin: 10
+                anchors.bottomMargin: 9
+                spacing: 3
 
-                Text { text: "Inventory"; color: "#eef2fa"; font.pixelSize: 18; font.bold: true }
-                Text { text: (gameBridge.inventorySummary.slots || 0) + " / " + (gameBridge.inventorySummary.maxSlots || 100) + " slots"; color: "#6bdcb1"; font.pixelSize: 11; font.bold: true }
-                Text { text: (gameBridge.inventorySummary.items || 0) + " total items"; color: "#8795ae"; font.pixelSize: 10 }
-                Item { Layout.fillWidth: true }
-                Text { text: "Heavenly Debt " + (gameBridge.inventorySummary.pity || 0); color: "#ad91dd"; font.pixelSize: 10 }
-                Text { text: gameBridge.inventorySummary.eyeReady ? "OMEN READY" : "Heavenly Eye dormant"; color: gameBridge.inventorySummary.eyeReady ? "#efc562" : "#66748e"; font.pixelSize: 10; font.bold: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 16
+                    Text { text: "Inventory"; color: "#eef2fa"; font.pixelSize: 18; font.bold: true }
+                    Text { text: (gameBridge.inventorySummary.slots || 0) + " / " + (gameBridge.inventorySummary.maxSlots || 100) + " slots"; color: "#6bdcb1"; font.pixelSize: 11; font.bold: true }
+                    Text { text: (gameBridge.inventorySummary.items || 0) + " total items"; color: "#8795ae"; font.pixelSize: 10 }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: "Heavenly Debt " + (gameBridge.inventorySummary.pity || 0) + "  •  next pressure " + (gameBridge.inventorySummary.nextPityMilestone || 10)
+                        color: "#b9a0e7"; font.pixelSize: 10; font.bold: true
+                        ToolTip.visible: debtMouse.containsMouse
+                        ToolTip.text: gameBridge.inventorySummary.debtDescription || ""
+                        MouseArea { id: debtMouse; anchors.fill: parent; hoverEnabled: true }
+                    }
+                    Text { text: gameBridge.inventorySummary.eyeReady ? "OMEN READY" : "Heavenly Eye dormant"; color: gameBridge.inventorySummary.eyeReady ? "#efc562" : "#66748e"; font.pixelSize: 10; font.bold: true }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Heavenly Debt is the Eye's pity: missed exceptional omens build pressure toward a better future omen; realm rarity gates still apply."
+                    color: "#6f7f9b"; font.pixelSize: 8; elide: Text.ElideRight
+                }
             }
         }
 

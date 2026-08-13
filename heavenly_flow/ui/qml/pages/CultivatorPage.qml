@@ -25,14 +25,14 @@ Item {
             }
 
             Repeater {
-                model: ["Overview", "Techniques"]
+                model: ["Overview", "Cultivation Method", "Combat Arts"]
                 delegate: Button {
                     required property string modelData
                     required property int index
                     text: modelData
                     checkable: true
                     checked: root.section === index
-                    implicitWidth: 116
+                    implicitWidth: index === 1 ? 156 : 116
                     implicitHeight: 34
                     background: Rectangle {
                         radius: 8
@@ -65,7 +65,7 @@ Item {
                 id: overviewFlick
                 clip: true
                 contentWidth: width
-                contentHeight: Math.max(height + 1, overviewContent.implicitHeight + 90)
+                contentHeight: Math.max(height + 1, overviewContent.implicitHeight + 190)
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { }
 
@@ -76,47 +76,65 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 220
+                        Layout.preferredHeight: 250
                         spacing: 12
 
                         GlassPanel {
-                            Layout.preferredWidth: 275
+                            Layout.preferredWidth: 355
                             Layout.fillHeight: true
 
-                            ColumnLayout {
+                            RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 16
-                                spacing: 7
+                                anchors.margins: 14
+                                spacing: 12
 
-                                Text {
-                                    text: gameBridge.player.name || "Cultivator"
-                                    color: "#f1f4fb"
-                                    font.pixelSize: 21
-                                    font.weight: Font.DemiBold
+                                CultivatorAvatar {
+                                    Layout.preferredWidth: 112
+                                    Layout.fillHeight: true
+                                    player: true
+                                    accent: gameBridge.player.path === "Sword" ? "#e6c66f" : (gameBridge.player.path === "Body" ? "#da796c" : "#78c8e8")
+                                    robeColor: gameBridge.player.path === "Sword" ? "#21385e" : (gameBridge.player.path === "Body" ? "#4b2b36" : "#253f50")
+                                    showSword: gameBridge.player.path === "Sword"
+                                    activity: gameBridge.player.activity || "cultivate"
                                 }
-                                Text {
-                                    text: (gameBridge.player.realm || "") + "  •  Level " + (gameBridge.player.level || 1)
-                                    color: "#67deb0"
-                                    font.pixelSize: 12
-                                }
-                                Rectangle { Layout.fillWidth: true; height: 1; color: "#2b3b61" }
 
-                                Repeater {
-                                    model: [
-                                        ["Path", gameBridge.player.path || "—"],
-                                        ["Region", gameBridge.player.region || "—"],
-                                        ["Age", (gameBridge.player.age || 20) + " / " + (gameBridge.player.lifespan || "—")],
-                                        ["Years Remaining", gameBridge.player.yearsRemaining === undefined ? "—" : gameBridge.player.yearsRemaining],
-                                        ["HP", (gameBridge.player.hp || 0) + " / " + (gameBridge.player.maxHp || 0)],
-                                        ["Qi", (gameBridge.player.qi || 0) + " / " + (gameBridge.player.maxQi || 0)],
-                                        ["Dao Points", gameBridge.player.daoPoints || 0]
-                                    ]
-                                    delegate: RowLayout {
-                                        required property var modelData
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    spacing: 6
+                                    Text {
+                                        text: gameBridge.player.name || "Cultivator"
+                                        color: "#f1f4fb"
+                                        font.pixelSize: 19
+                                        font.weight: Font.DemiBold
                                         Layout.fillWidth: true
-                                        Text { text: modelData[0]; color: "#7585a4"; font.pixelSize: 10; Layout.fillWidth: true }
-                                        Text { text: modelData[1]; color: "#d8dfed"; font.pixelSize: 10; font.bold: true }
+                                        elide: Text.ElideRight
                                     }
+                                    Text {
+                                        text: (gameBridge.player.realm || "") + "  •  Level " + (gameBridge.player.level || 1)
+                                        color: "#67deb0"
+                                        font.pixelSize: 11
+                                    }
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: "#2b3b61" }
+
+                                    Repeater {
+                                        model: [
+                                            ["Path", gameBridge.player.path || "—"],
+                                            ["Region", gameBridge.player.region || "—"],
+                                            ["Age", (gameBridge.player.age || 20) + " / " + (gameBridge.player.lifespan || "—")],
+                                            ["Years Left", gameBridge.player.yearsRemaining === undefined ? "—" : gameBridge.player.yearsRemaining],
+                                            ["HP", (gameBridge.player.hp || 0) + " / " + (gameBridge.player.maxHp || 0)],
+                                            ["Qi", (gameBridge.player.qi || 0) + " / " + (gameBridge.player.maxQi || 0)],
+                                            ["Dao", gameBridge.player.daoPoints || 0]
+                                        ]
+                                        delegate: RowLayout {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            Text { text: modelData[0]; color: "#7585a4"; font.pixelSize: 9; Layout.fillWidth: true }
+                                            Text { text: modelData[1]; color: "#d8dfed"; font.pixelSize: 9; font.bold: true; elide: Text.ElideRight }
+                                        }
+                                    }
+                                    Item { Layout.fillHeight: true }
                                 }
                             }
                         }
@@ -338,14 +356,127 @@ Item {
                         }
                     }
 
-                    Item { Layout.fillWidth: true; Layout.preferredHeight: 72 }
+                    Item { Layout.fillWidth: true; Layout.preferredHeight: 150 }
                 }
             }
 
-            // ----------------------------------------------------------
-            // Techniques get their own full page instead of being clipped
-            // below the character sheet.
-            // ----------------------------------------------------------
+            GlassPanel {
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 18
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 3
+                            Text { text: gameBridge.cultivationMethod.name || "No primary method"; color: "#e6d08c"; font.pixelSize: 20; font.weight: Font.DemiBold }
+                            Text { text: (gameBridge.cultivationMethod.grade || "") + " · " + (gameBridge.cultivationMethod.archetype || ""); color: "#8e9db6"; font.pixelSize: 11 }
+                        }
+                        Rectangle {
+                            Layout.preferredWidth: 180
+                            Layout.preferredHeight: 58
+                            radius: 9
+                            color: "#192c2d"
+                            border.color: "#527d70"
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "CULTIVATION CORE"; color: "#6bc0a3"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.2 }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Efficiency ×" + Number(gameBridge.cultivationMethod.multiplier || 1).toFixed(3); color: "#e4eee9"; font.pixelSize: 14; font.bold: true }
+                            }
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#2e3d59" }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 12
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 10
+                            SectionTitle { text: "Principle" }
+                            Text { text: gameBridge.cultivationMethod.principle || ""; color: "#c8d2df"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            SectionTitle { text: "Incomplete Scripture" }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 92
+                                radius: 9
+                                color: "#2d222a"
+                                border.color: "#714c5d"
+                                Text { anchors.fill: parent; anchors.margins: 12; text: gameBridge.cultivationMethod.flaw || ""; color: "#d7a8b6"; font.pixelSize: 10; wrapMode: Text.WordWrap }
+                            }
+                            SectionTitle { text: "Method Insight" }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 12
+                                radius: 6
+                                color: "#101a29"
+                                Rectangle { width: parent.width * (gameBridge.cultivationMethod.insight || 0) / 100; height: parent.height; radius: 6; color: "#6bbf9f"; Behavior on width { NumberAnimation { duration: 600 } } }
+                            }
+                            Text { text: Number(gameBridge.cultivationMethod.insight || 0).toFixed(1) + "% insight accumulated through cultivation"; color: "#7e8da7"; font.pixelSize: 9 }
+                            Item { Layout.fillHeight: true }
+                        }
+
+                        Rectangle {
+                            Layout.preferredWidth: 360
+                            Layout.fillHeight: true
+                            radius: 11
+                            color: "#111f34"
+                            border.color: "#30435f"
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 15
+                                spacing: 10
+                                SectionTitle { text: "Foundation Nodes" }
+                                Text {
+                                    text: "Unlike combat arts, this method defines how your entire cultivation foundation grows. Repair its circulation with specific resources."
+                                    color: "#8392aa"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Repeater {
+                                        model: gameBridge.cultivationMethod.maxRefinements || 3
+                                        delegate: Rectangle {
+                                            required property int index
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 62
+                                            radius: 9
+                                            color: index < (gameBridge.cultivationMethod.refinements || 0) ? "#244438" : "#172439"
+                                            border.color: index < (gameBridge.cultivationMethod.refinements || 0) ? "#69b394" : "#3a4962"
+                                            Column { anchors.centerIn: parent; spacing: 3
+                                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: index < (gameBridge.cultivationMethod.refinements || 0) ? "◆" : "◇"; color: index < (gameBridge.cultivationMethod.refinements || 0) ? "#79d4ad" : "#687891"; font.pixelSize: 18 }
+                                                Text { text: "NODE " + (index + 1); color: "#8e9cb2"; font.pixelSize: 7; font.bold: true }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text { text: gameBridge.cultivationMethod.nextCondition || ""; color: "#dfc779"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Text { text: "Owned: " + (gameBridge.cultivationMethod.resourceOwned || 0) + " × " + (gameBridge.cultivationMethod.resource || "resource"); color: "#9daabd"; font.pixelSize: 9 }
+                                Button {
+                                    id: refineMethodButton
+                                    Layout.fillWidth: true
+                                    implicitHeight: 42
+                                    text: "Refine cultivation method"
+                                    enabled: gameBridge.cultivationMethod.canRefine === true
+                                    background: Rectangle { radius: 8; color: refineMethodButton.enabled ? (refineMethodButton.hovered ? "#3d846d" : "#306c5a") : "#242e3e"; border.color: refineMethodButton.enabled ? "#61a98d" : "#394456" }
+                                    contentItem: Text { text: refineMethodButton.text; color: refineMethodButton.enabled ? "#ecf7f2" : "#6f7b8e"; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                    onClicked: gameBridge.refineCultivationMethod()
+                                }
+                                Text { text: "Resources can be bought in settlements or earned from local commissions."; color: "#66758e"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Combat arts are separate from the primary cultivation method.
             GlassPanel {
                 ColumnLayout {
                     anchors.fill: parent
@@ -377,7 +508,7 @@ Item {
                         delegate: Rectangle {
                             required property var modelData
                             width: techniquesList.width
-                            height: 174
+                            height: 208
                             radius: 12
                             color: modelData.active ? "#172d3d" : "#111e35"
                             border.color: modelData.active ? "#4a9d83" : "#2a3b5b"
@@ -427,6 +558,8 @@ Item {
                                     }
 
                                     Text { text: modelData.passive; color: "#c2cbdc"; font.pixelSize: 10; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                    Text { text: "Flaw: " + modelData.drawback; color: "#cf7d86"; font.pixelSize: 9; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                    Text { text: "Next insight: " + modelData.nextGrowth; color: "#74c5ad"; font.pixelSize: 9; Layout.fillWidth: true; elide: Text.ElideRight }
                                     Text { text: "Combat form: " + modelData.move + (modelData.moveDetail ? " — " + modelData.moveDetail : ""); color: "#d0a96c"; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
                                     Text { text: "Origin: " + modelData.origin; color: "#6f7e99"; font.pixelSize: 9; font.italic: true; Layout.fillWidth: true; elide: Text.ElideRight }
                                 }

@@ -1,78 +1,38 @@
-# Development Rules — Heavenly Flow
+# Heavenly Flow — правила разработки
 
-## 1. Technical Stack
-- **Language**: Python 3.12
-- **GUI**: PySide6
-- **Database**: SQLite
-- **Architecture**: Modular, tick-based simulation
+## Архитектура
 
-## 2. Development Principles
+1. `core/`, `characters/`, `systems/` и `world/` не импортируют PySide/QML.
+2. QML получает presentation snapshots через `GameBridge` и изменяет мир только вызовом Engine API.
+3. Долговременное состояние имеет явную схему и версию; Qt-объекты, timers и открытые connections не сериализуются.
+4. Контент методов, мест и сюжетных цепочек по мере роста выносится из `engine.py` в валидируемые определения.
+5. Случайность, влияющая на воспроизводимость, использует именованный seeded RNG.
 
-### 2.1. Single Developer Constraints
-- All systems must be implementable by one person
-- Prioritize simplicity over completeness
-- Use procedural generation instead of manual content creation
-- Text/symbol output instead of graphics
+## Дизайн
 
-### 2.2. Data-Driven Design
-- All game data stored in SQLite tables
-- Configuration through database records, not hardcoded values
-- Easy to balance and extend without code changes
+1. Новая система должна соединяться минимум с двумя существующими.
+2. Новая характеристика добавляется только вместе с решением, в котором она участвует.
+3. Основные cultivation methods имеют авторское механическое ядро; procedural generation не заменяет дизайн.
+4. Новая точка карты появляется только для отдельного места, а не для каждого сервиса.
+5. Высшие миры не разрабатываются до завершения кампании текущей области.
+6. Debug-функции не влияют на баланс и скрываются в release mode.
 
-### 2.3. Tick-Based Simulation
-- Game runs on discrete time ticks (1 tick = 1 hour game time)
-- Player can pause, speed up (×1, ×2, ×4, ×8), or slow down
-- Offline progress capped at 8 hours game time
+## Код и тестирование
 
-### 2.4. Layered World Simulation
-- **Layer 1** (Cosmological): Ticks every 1000 hours - era shifts, qi density changes
-- **Layer 2** (Regional): Ticks every 100 hours - wars, migrations, territory changes
-- **Layer 3** (Faction): Ticks every 10 hours - sect politics, resource distribution
-- **Layer 4** (Personal): Every tick - NPC cultivation, movement, interactions
+1. Каждый исправленный баг получает regression test, если его можно воспроизвести headless.
+2. Перед PR: Python compile, unit tests, QML load smoke, ручная проверка затронутого сценария.
+3. Save/load проверяется round-trip и migration tests.
+4. UI-строки после localization milestone добавляются только через ключи.
+5. Не коммитятся `.idea`, окружения, `__pycache__`, локальные БД, логи, screenshots и `.artifacts`.
+6. Один PR решает один связный milestone; документация обновляется вместе с изменением правил игры.
 
-### 2.5. Code Quality
-- Modular architecture: each system is a separate module
-- Clear separation between data, logic, and presentation
-- Extensible design for future features
+## Definition of Done
 
-## 3. MVP Scope (Iteration Focus)
+Функция готова, когда:
 
-### Core Requirements
-- Tick-based simulation engine
-- World generation (3-5 regions, 3 sects, 50 NPCs)
-- Cultivation system (stages 1-5, 3 paths)
-- Player character: cultivation, breakthroughs, 1-2 techniques
-- NPCs: simplified simulation (cultivation, movement, conflicts)
-- Relationships: ally/enemy/neutral
-- Sects: join, basic warfare
-- Events: 10-15 types, generated from conditions
-- Event log
-- Rebirth system with Dao Points meta-progression
-- Offline progress
-
-### Out of MVP
-- Immortal World and Dao World
-- Full perk system and synergies
-- Pets
-- Formations
-- Alchemy as separate path
-- Parallel worlds
-- Full chronicle system
-- Extended technique generation
-
-## 4. Success Criteria for MVP
-Player can:
-1. Launch the game
-2. Observe the world for 30 minutes without boredom
-3. Develop character to stage 3
-4. Join a sect
-5. Experience 1 rebirth
-6. Find 1 legacy
-7. Track 1 NPC and see their story
-8. Feel that the world lives without them
-
-## 5. Iteration Guidelines
-- Each iteration should produce a playable state
-- Build from core outward: engine → world → character → systems → polish
-- Test on long sessions to ensure simulation stability
-- Avoid scope creep: stick to MVP feature list
+- работает в engine без зависимости от текущей страницы QML;
+- имеет понятное состояние до/после и ошибку для недоступного действия;
+- отображается и в тёмной, и в светлой теме;
+- не ломает сохранение или явно повышает его версию;
+- покрыта пропорциональной проверкой;
+- её влияние описано в GDD/roadmap, если меняется дизайн игры.

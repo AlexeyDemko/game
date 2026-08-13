@@ -31,6 +31,10 @@ from core.config import (
     NPC_REPLENISH_INTERVAL_TICKS,
     NPC_REPLENISH_BATCH,
     BATTLE_HISTORY_LIMIT,
+    PLAYER_BATTLE_HISTORY_LIMIT,
+    COMBAT_CHARACTER_HP_MULTIPLIER,
+    COMBAT_BODY_HP_SCALING,
+    COMBAT_BEAST_HP_MULTIPLIER,
     GAME_HOURS_PER_YEAR,
     REBIRTH_WORLD_SKIP_MIN_YEARS,
     REBIRTH_WORLD_SKIP_MAX_YEARS,
@@ -50,7 +54,8 @@ from systems.items import (
 )
 from systems.random_events import EventType, GameEvent, generate_random_event
 from systems.relationships import RelationshipManager
-from systems.techniques import ProceduralTechniqueFactory, Technique
+from systems.techniques import ProceduralTechniqueFactory, Technique, create_starter_techniques
+from systems.cultivation_methods import random_starter_method
 from utils.random_gen import RandomGen
 
 logger = logging.getLogger(__name__)
@@ -90,6 +95,7 @@ class GameEngine:
         self._event_sequence = 0
         self._npc_combat_cooldowns: dict[int, int] = {}
         self._battle_records: list[dict] = []
+        self._player_battle_records: list[dict] = []
         self._battle_sequence = 0
         self._world_incidents: list[dict] = []
         self._rebirth_pending: Optional[dict] = None
@@ -101,19 +107,35 @@ class GameEngine:
         self._last_save_tick = 0
         self._last_breakthrough_ready_state: Optional[tuple[int, int]] = None
         self._last_npc_encounter_tick = -10_000
+        self._player_travel: Optional[dict] = None
+        self._place_quests: list[dict] = []
+        self._completed_quest_ids: set[str] = set()
+
+        # Developer-only simulation controls. They intentionally live in the
+        # engine so every death/progression path observes the same state.
+        self.debug_cultivation_x10 = False
+        self.debug_immortal = False
+        self.debug_auto_breakthrough = False
 
         self.time_system.register_tick_callback(self._on_tick)
 
     # ------------------------------------------------------------------
     # Initialization
     # ------------------------------------------------------------------
-    def initialize(self, seed: Optional[str] = None, selected_bonuses: Optional[list] = None) -> bool:
+    def initialize(
+        self,
+        seed: Optional[str] = None,
+        selected_bonuses: Optional[list] = None,
+        db_path: Optional[str] = None,
+    ) -> bool:
         logger.info("Initializing Heavenly Flow engine...")
         try:
             from data.database import Database
             from world.generator import WorldGenerator
 
-            self.database = Database()
+            # Tests and tooling can use ":memory:" without touching a player's
+            # local world. The desktop application keeps the normal default.
+            self.database = Database(db_path)
             self.database.connect()
             self.database.initialize_schema()
 
@@ -122,6 +144,7 @@ class GameEngine:
             self._initial_bonuses = list(selected_bonuses or [])
             self._persistent_bonuses = list(self._initial_bonuses)
             self.player = self._create_player(self._persistent_bonuses)
+            self._initialize_places_and_quests()
             self.combat_system = CombatSystem(RandomGen(f"{self.world.seed}:combat"))
             self.gacha_system.initialize_clock(self.current_tick)
             self._initialize_npc_timelines()
@@ -147,7 +170,25 @@ class GameEngine:
             talent=50,
             luck=50,
         )
+        player.debug_immortal = self.debug_immortal
         self._apply_player_bonuses(player, selected_bonuses)
+
+        starter_pool = create_starter_techniques()
+        preferred_path = getattr(player, "preferred_path", "")
+        if preferred_path:
+            starter = next((row for row in starter_pool if preferred_path in row.paths), random.choice(starter_pool))
+        else:
+            starter = random.choice(starter_pool)
+            player.cultivation.path = starter.paths[0]
+        player.add_technique(starter, auto_activate=True)
+        player.cultivation_method = random_starter_method()
+
+        if self.world and getattr(self.world, "places", None):
+            starting_place = next(
+                (place for place in self.world.places if place.region_id == starting_region_id and place.kind in {"city", "settlement"}),
+                self.world.places[0],
+            )
+            player.current_place_id = starting_place.id
 
         if "ancient_memory" in selected_bonuses:
             remembered = Technique.from_legacy_dict({
@@ -242,6 +283,81 @@ class GameEngine:
     # ------------------------------------------------------------------
     # Tick simulation / context
     # ------------------------------------------------------------------
+    def _initialize_places_and_quests(self) -> None:
+        self._place_quests = []
+        if not self.world:
+            return
+        for place in self.world.places:
+            if place.kind != "danger":
+                continue
+            giver = next(
+                (row for row in self.world.places if row.region_id == place.region_id and row.kind in {"city", "settlement"}),
+                None,
+            )
+            if not giver:
+                continue
+            self._place_quests.append({
+                "id": f"scout-{place.id}",
+                "name": f"Survey {place.name}",
+                "description": f"Travel to {place.name}, survive the route, then return to {giver.name}.",
+                "giver_place_id": giver.id,
+                "target_place_id": place.id,
+                "reward_stones": 8 + place.danger,
+                "reward_resource": self.player.cultivation_method.resource_name if self.player and self.player.cultivation_method else "Five-Color Essence",
+            })
+
+    def get_place(self, place_id: Optional[int]):
+        if not self.world or place_id is None:
+            return None
+        return self.world.get_place(int(place_id))
+
+    @property
+    def current_place(self):
+        return self.get_place(getattr(self.player, "current_place_id", None))
+
+    def can_enter_place(self, place) -> bool:
+        if not place or not self.player:
+            return False
+        if place.kind != "sect":
+            return True
+        return self.player.sect_id == place.sect_id or self.player.cultivation.stage >= place.access_realm
+
+    def travel_status(self) -> dict:
+        if not self._player_travel:
+            return {"active": False, "progress": 0.0, "hoursRemaining": 0}
+        duration = max(1, self._player_travel["arrive_tick"] - self._player_travel["depart_tick"])
+        elapsed = max(0, self.current_tick - self._player_travel["depart_tick"])
+        target = self.get_place(self._player_travel["target_place_id"])
+        return {
+            "active": True,
+            "progress": min(100.0, elapsed / duration * 100.0),
+            "hoursRemaining": max(0, self._player_travel["arrive_tick"] - self.current_tick),
+            "target": target.name if target else "Unknown",
+            "fromX": self._player_travel["from_x"], "fromY": self._player_travel["from_y"],
+            "toX": self._player_travel["to_x"], "toY": self._player_travel["to_y"],
+        }
+
+    def _advance_player_travel(self, tick: int) -> None:
+        if not self._player_travel or not self.player or tick < self._player_travel["arrive_tick"]:
+            return
+        target = self.get_place(self._player_travel["target_place_id"])
+        origin = self.get_place(self._player_travel["from_place_id"])
+        self._player_travel = None
+        if not target:
+            self.player.activity = "rest"
+            return
+        self.player.current_place_id = target.id
+        self.player.region_id = target.region_id
+        self.player.activity = "explore" if target.kind in {"danger", "landmark"} else "rest"
+        self.player.auto_cultivate = False
+        for quest in self.player.active_quests:
+            if quest.get("state") == "active" and quest.get("target_place_id") == target.id:
+                quest["state"] = "return"
+                quest["description"] = "Objective complete. Return to the quest giver for your reward."
+        message = f"{self.player.name} arrived at {target.name} after travelling from {origin.name if origin else 'the road'}."
+        self.add_event("player_travel", "➜ " + message, {"place_id": target.id, "region_id": target.region_id})
+        self._record_world_incident("travel", target.region_id, message, {"player": True, "place_id": target.id})
+
     def _on_tick(self, tick: int) -> None:
         self._process_simulation(tick)
         if tick % 100 == 0 and tick != self._last_save_tick:
@@ -434,22 +550,23 @@ class GameEngine:
             return
         activity = getattr(self.player, "activity", "cultivate")
         if activity == "cultivate":
-            self.player.cultivate_tick(qi_density=qi_density, current_tick=tick)
+            cycles = 10 if self.debug_cultivation_x10 else 1
+            for _ in range(cycles):
+                self.player.cultivate_tick(qi_density=qi_density, current_tick=tick)
             return
         if activity == "rest":
             self.player.heal(self.player.max_hp * PLAYER_REST_HEAL_FRACTION)
             self.player.qi = min(self.player.max_qi, self.player.qi + self.player.max_qi * 0.055)
             return
-        if activity == "explore" and self.world:
-            region = next((row for row in self.world.regions if row.id == self.player.region_id), None)
-            if region and region.connections and random.random() < PLAYER_EXPLORE_TRAVEL_CHANCE:
-                destination = random.choice(region.connections)
-                self.travel_player_to_region(destination, automatic=True)
+        # Exploring now means investigating the current place. Long-distance
+        # movement is an explicit journey and can no longer teleport the player
+        # between regions as a random activity side effect.
 
     def _process_simulation(self, tick: int) -> None:
         from core.config import LAYER_INTERVALS
 
         self._tick_lifecycle(tick)
+        self._advance_player_travel(tick)
         if self._rebirth_pending is not None:
             # The world continues during a between-lives fast-forward, but the
             # dead player's personal event generator stays silent.
@@ -465,6 +582,8 @@ class GameEngine:
         if self.player and self.player.is_alive and tick % LAYER_INTERVALS["personal"] == 0:
             qi_density, event_context = self._get_player_region_context()
             self._process_player_activity(tick, qi_density, event_context)
+            if self.debug_auto_breakthrough and self.player.cultivation.can_breakthrough():
+                self.attempt_player_breakthrough(use_item=True)
             self._maybe_player_npc_encounter(tick)
 
             # Existing chains resolve before a new root event, but have long delays
@@ -668,16 +787,37 @@ class GameEngine:
         return skills
 
     def _combatant_for_character(self, character):
+        combat_stats = character.get_base_combat_stats()
+        # Player has equipment-aware sheet stats; NPCs intentionally use the
+        # shared Character combat API and do not implement Player's UI helper.
+        if hasattr(character, "get_derived_stats"):
+            body = float(character.get_derived_stats().get("body", 0.0))
+        else:
+            body = (
+                10.0
+                + character.cultivation.stage * 8.0
+                + character.cultivation.sublevel * 1.8
+                + character.talent * 0.18
+            )
+        # World HP remains a compact injury resource, while combat HP is a
+        # derived endurance pool. This gives duels room for techniques, defense
+        # and status effects without inflating healing/recovery everywhere else.
+        combat_max_hp = max(1, int(round(
+            character.max_hp * COMBAT_CHARACTER_HP_MULTIPLIER
+            + body * COMBAT_BODY_HP_SCALING
+        )))
+        world_hp_ratio = max(0.0, min(1.0, character.hp / max(1.0, character.max_hp)))
+        combat_stats["hp"] = combat_max_hp
         combatant = self.combat_system.create_combatant(
             character_id=int(character.id),
             name=character.name,
             cultivation_stage=character.cultivation.stage,
             cultivation_path=character.cultivation.path,
-            base_stats=character.get_base_combat_stats(),
+            base_stats=combat_stats,
             skills=self._skills_for_character(character),
         )
-        combatant.max_hp = max(1, int(round(character.max_hp)))
-        combatant.current_hp = max(1, int(round(character.hp))) if character.is_alive else 0
+        combatant.max_hp = combat_max_hp
+        combatant.current_hp = max(1, int(round(combat_max_hp * world_hp_ratio))) if character.is_alive else 0
         combatant.max_qi = max(1, int(round(character.max_qi)))
         combatant.current_qi = max(0, int(round(character.qi)))
         return combatant
@@ -702,7 +842,7 @@ class GameEngine:
             cultivation_stage=stage,
             cultivation_path="Body",
             base_stats={
-                "hp": (70 + stage * 18 + danger * 5) * scale,
+                "hp": (70 + stage * 18 + danger * 5) * scale * COMBAT_BEAST_HP_MULTIPLIER,
                 "qi": 45 + stage * 10,
                 "attack": (12 + stage * 6 + danger * 1.2) * scale,
                 "defense": (8 + stage * 5 + danger) * scale,
@@ -719,8 +859,12 @@ class GameEngine:
         if combatant.current_hp <= 0:
             character.hp = max(1.0, character.max_hp * (0.10 if defeated_nonlethal else 0.04))
         else:
-            character.hp = min(character.max_hp, float(combatant.current_hp))
-        character.qi = max(0.0, min(character.max_qi, float(combatant.current_qi)))
+            # Convert combat endurance back into the compact persistent HP pool
+            # by percentage instead of copying the larger combat number directly.
+            hp_ratio = combatant.current_hp / max(1.0, combatant.max_hp)
+            character.hp = max(1.0, min(character.max_hp, character.max_hp * hp_ratio))
+        qi_ratio = combatant.current_qi / max(1.0, combatant.max_qi)
+        character.qi = max(0.0, min(character.max_qi, character.max_qi * qi_ratio))
 
     def _practice_combat_techniques(self, character, turns: int) -> list[str]:
         leveled = character.practice_active_techniques(
@@ -742,6 +886,7 @@ class GameEngine:
             "defense": combatant.defense,
             "speed": combatant.speed,
             "skills": [skill.name for skill in combatant.skills],
+            "kind": "beast" if combatant.character_id < -1 else "cultivator",
         }
 
     def _record_battle(self, source: str, left, right, outcome, region_id: int, important: bool = False) -> dict:
@@ -760,17 +905,33 @@ class GameEngine:
             "log": [row.to_dict() for row in outcome.log],
             "casualties": list(outcome.casualties),
             "important": bool(important),
+            "involves_player": left.character_id == self.PLAYER_ID or right.character_id == self.PLAYER_ID,
         }
         self._battle_records.append(record)
         self._battle_records = self._battle_records[-BATTLE_HISTORY_LIMIT:]
+        if record["involves_player"]:
+            self._player_battle_records.append(record)
+            self._player_battle_records = self._player_battle_records[-PLAYER_BATTLE_HISTORY_LIMIT:]
         self._record_world_incident("combat", region_id, f"Battle: {left.name} vs {right.name}", {"battle_id": record["id"]})
         return record
 
     def get_battles(self, limit: int = BATTLE_HISTORY_LIMIT) -> list[dict]:
         return self._battle_records[-max(1, int(limit)):]
 
+    def get_player_battles(self, limit: int = PLAYER_BATTLE_HISTORY_LIMIT) -> list[dict]:
+        """Return only fights involving the current player identity.
+
+        NPC battles remain available to NPC Fate Chronicles/world incidents but do
+        not flood the player's dedicated Battle Observatory.
+        """
+        return self._player_battle_records[-max(1, int(limit)):]
+
     def get_battle(self, battle_id: int) -> Optional[dict]:
         return next((row for row in self._battle_records if row["id"] == int(battle_id)), None)
+
+    def get_player_battle(self, battle_id: int) -> Optional[dict]:
+        battle = self.get_battle(battle_id)
+        return battle if battle and battle.get("involves_player") else None
 
     def _transfer_one_item(self, loser, winner, reason: str) -> Optional[Item]:
         if not hasattr(loser, "inventory") or not hasattr(winner, "inventory"):
@@ -1109,6 +1270,10 @@ class GameEngine:
     def _handle_player_death(self, cause: str, killer=None) -> bool:
         if not self.player or not self.player.is_alive or self._rebirth_pending is not None:
             return False
+        if self.debug_immortal:
+            self.player.is_alive = True
+            self.player.hp = max(1.0, self.player.hp, self.player.max_hp * 0.05)
+            return False
         if cause != "old age" and getattr(self.player, "death_escape_charges", 0) > 0:
             self.player.death_escape_charges -= 1
             self.player.hp = max(1.0, self.player.max_hp * 0.12)
@@ -1168,7 +1333,17 @@ class GameEngine:
 
     def get_rebirth_state(self) -> dict:
         if self._rebirth_pending is None or not self.player:
-            return {"pending": False}
+            # QML evaluates bindings inside invisible controls too. Always return
+            # a shape-complete object so a state transition cannot produce
+            # `undefined could not be converted to an object` warnings.
+            return {
+                "pending": False,
+                "summary": {},
+                "daoPoints": 0,
+                "perks": [],
+                "techniques": [],
+                "items": [],
+            }
         player = self.player
         techniques = [{"id": "", "name": "No remembered technique", "rarity": ""}] + [
             {"id": tech.technique_id, "name": tech.name, "rarity": tech.rarity.value}
@@ -1242,6 +1417,14 @@ class GameEngine:
         self.player.rebirth_count = rebirth_count
         if self.world and self.world.regions:
             self.player.region_id = random.choice(self.world.regions).id
+            rebirth_place = next(
+                (place for place in self.world.places if place.region_id == self.player.region_id and place.kind in {"city", "settlement"}),
+                None,
+            )
+            if rebirth_place:
+                self.player.current_place_id = rebirth_place.id
+        self._player_travel = None
+        self._initialize_places_and_quests()
         if legacy_technique:
             legacy_technique.origin = f"A remembered fragment from {old_player.name}'s previous incarnation."
             legacy_technique.mastery = max(1, min(3, legacy_technique.mastery))
@@ -1271,6 +1454,8 @@ class GameEngine:
     def set_player_activity(self, activity: str) -> tuple[bool, str]:
         if not self.player or not self.player.is_alive:
             return False, "No living incarnation can act."
+        if self._player_travel:
+            return False, "You are already travelling. The route must be completed first."
         if not self.player.set_activity(activity):
             return False, "Unknown activity."
         labels = {"cultivate": "entered closed-door cultivation", "explore": "began wandering the connected regions", "rest": "withdrew to recover"}
@@ -1288,17 +1473,148 @@ class GameEngine:
             return False, "You are already here."
         if target.id not in current.connections:
             return False, "Only connected regions can be reached directly."
-        old = current
-        self.player.region_id = target.id
-        self.player.activity = "explore"
+        destination = next((place for place in self.world.places if place.region_id == target.id and place.kind in {"city", "settlement"}), None)
+        return self.travel_player_to_place(destination.id) if destination else (False, "No known destination in that region.")
+
+    def travel_player_to_place(self, place_id: int) -> tuple[bool, str]:
+        if not self.player or not self.world or not self.player.is_alive:
+            return False, "Travel is unavailable."
+        if self._player_travel:
+            return False, "A journey is already underway."
+        target = self.get_place(place_id)
+        origin = self.current_place
+        if not target or not target.discovered:
+            return False, "That place has not been discovered."
+        if origin and origin.id == target.id:
+            return False, "You are already here."
+        if not self.can_enter_place(target):
+            return False, f"The gates are closed. Reach {target.access_realm} realm or earn the sect's recognition."
+        from_x = origin.map_x if origin else next((r.map_x for r in self.world.regions if r.id == self.player.region_id), 0.5)
+        from_y = origin.map_y if origin else next((r.map_y for r in self.world.regions if r.id == self.player.region_id), 0.5)
+        distance = ((target.map_x - from_x) ** 2 + (target.map_y - from_y) ** 2) ** 0.5
+        realm_factor = {1: 1.0, 2: 0.78, 3: 0.56, 4: 0.38, 5: 0.25}.get(self.player.cultivation.stage, 0.22)
+        hours = max(8, int(round((8 + distance * 210) * realm_factor)))
+        self._player_travel = {
+            "from_place_id": origin.id if origin else 0, "target_place_id": target.id,
+            "depart_tick": self.current_tick, "arrive_tick": self.current_tick + hours,
+            "from_x": from_x, "from_y": from_y, "to_x": target.map_x, "to_y": target.map_y,
+        }
+        self.player.activity = "travel"
         self.player.auto_cultivate = False
-        message = f"{self.player.name} travelled from {old.name} to {target.name}."
-        self.add_event("player_travel", "➜ " + message, {"from_region_id": old.id, "region_id": target.id, "automatic": automatic})
-        self._record_world_incident("travel", target.id, message, {"player": True})
-        # Movement is the strongest opportunity for new encounters.
-        self._last_npc_encounter_tick = min(self._last_npc_encounter_tick, self.current_tick - PLAYER_NPC_ENCOUNTER_COOLDOWN_TICKS)
-        self._maybe_player_npc_encounter(self.current_tick)
-        return True, message
+        return True, f"Journey to {target.name} begun — approximately {hours} in-game hours."
+
+    def _spirit_stones(self) -> int:
+        if not self.player:
+            return 0
+        stack = self.player.inventory.get_item("Basic Spirit Stone")
+        return stack.quantity if stack else 0
+
+    def _add_spirit_stones(self, amount: int) -> bool:
+        item = get_item_by_name("basic_spirit_stone")
+        if not item or not self.player:
+            return False
+        item.quantity = max(1, int(amount))
+        return self.player.add_item(item)
+
+    def get_shop_stock(self, place_id: int) -> list[dict]:
+        place = self.get_place(place_id)
+        if not place or "Shop" not in place.services and "Pill Pavilion" not in place.services:
+            return []
+        rows = [
+            ("basic_cultivation_pill", 6),
+            ("qi_breakthrough_pill", 18),
+            ("five_color_essence", 8),
+            ("moon_dew", 8),
+            ("refined_iron_sand", 8),
+        ]
+        if place.kind == "settlement":
+            rows = [row for row in rows if row[0] != "qi_breakthrough_pill"]
+        stock = []
+        for key, price in rows:
+            item = get_item_by_name(key)
+            if item:
+                stock.append({"key": key, "name": item.name, "price": price, "description": item.effect_description})
+        return stock
+
+    def buy_shop_item(self, place_id: int, item_key: str) -> tuple[bool, str]:
+        place = self.get_place(place_id)
+        if not place or not self.current_place or place.id != self.current_place.id:
+            return False, "You must be at this place to trade."
+        stock = next((row for row in self.get_shop_stock(place.id) if row["key"] == item_key), None)
+        item = get_item_by_name(item_key)
+        if not stock or not item:
+            return False, "The merchant does not carry that item."
+        if self._spirit_stones() < stock["price"]:
+            return False, "Not enough spirit stones."
+        self.player.inventory.remove_item("Basic Spirit Stone", stock["price"])
+        item.quantity = 1
+        if not self.player.add_item(item):
+            self._add_spirit_stones(stock["price"])
+            return False, "Inventory is full."
+        return True, f"Bought {item.name} for {stock['price']} spirit stones."
+
+    def sell_common_junk(self, place_id: int) -> tuple[bool, str]:
+        place = self.get_place(place_id)
+        if not place or not self.current_place or place.id != self.current_place.id or "Shop" not in place.services:
+            return False, "A local shop is required."
+        sellable = [
+            item for item in list(self.player.inventory)
+            if item.item_type in {ItemType.MATERIAL, ItemType.MISC}
+            and item.rarity == ItemRarity.COMMON
+            and item.name not in {"Five-Color Essence", "Moon Dew", "Refined Iron Sand"}
+        ]
+        if not sellable:
+            return False, "No common junk or surplus materials to sell."
+        earned = 0
+        for item in sellable:
+            removed = self.player.inventory.remove_item(item.name, item.quantity)
+            if removed:
+                earned += max(1, removed.quantity * 2)
+        self._add_spirit_stones(earned)
+        return True, f"Sold common junk for {earned} spirit stones."
+
+    def get_available_quest(self, place_id: int) -> Optional[dict]:
+        unavailable = {quest.get("id") for quest in (self.player.active_quests if self.player else [])} | self._completed_quest_ids
+        return next((quest for quest in self._place_quests if quest["giver_place_id"] == int(place_id) and quest["id"] not in unavailable), None)
+
+    def accept_place_quest(self, quest_id: str) -> tuple[bool, str]:
+        if not self.player or not self.current_place:
+            return False, "No quest can be accepted here."
+        quest = next((row for row in self._place_quests if row["id"] == quest_id), None)
+        if not quest or quest["giver_place_id"] != self.current_place.id:
+            return False, "That commission is not offered here."
+        if any(row.get("id") == quest_id for row in self.player.active_quests):
+            return False, "Quest already accepted."
+        self.player.active_quests.append({**quest, "state": "active"})
+        return True, f"Quest accepted: {quest['name']}."
+
+    def claim_place_quest(self, quest_id: str) -> tuple[bool, str]:
+        if not self.player or not self.current_place:
+            return False, "Return to the quest giver first."
+        quest = next((row for row in self.player.active_quests if row.get("id") == quest_id), None)
+        if not quest or quest.get("state") != "return" or quest.get("giver_place_id") != self.current_place.id:
+            return False, "The commission is not ready to turn in."
+        self._add_spirit_stones(quest["reward_stones"])
+        resource_keys = {
+            "Five-Color Essence": "five_color_essence",
+            "Moon Dew": "moon_dew",
+            "Refined Iron Sand": "refined_iron_sand",
+        }
+        reward = get_item_by_name(resource_keys.get(quest["reward_resource"], "five_color_essence"))
+        if reward:
+            self.player.add_item(reward)
+        self._completed_quest_ids.add(quest["id"])
+        self.player.active_quests.remove(quest)
+        return True, f"Commission complete: +{quest['reward_stones']} spirit stones and {quest['reward_resource']}."
+
+    def refine_player_cultivation_method(self) -> tuple[bool, str]:
+        method = self.player.cultivation_method if self.player else None
+        if not method:
+            return False, "No primary cultivation method is known."
+        if not method.refine(self.player.inventory):
+            return False, f"Requires {method.resource_per_refinement} × {method.resource_name}."
+        self.add_event("method_refinement", f"☯ {self.player.name} refined {method.name}: node {method.refinements}/{method.max_refinements} opened.", {"method": method.to_dict()})
+        return True, f"Refinement succeeded. Cultivation multiplier is now ×{method.cultivation_multiplier:.3f}."
 
     def archive_npc(self, npc_id: int, archived: bool = True) -> bool:
         if not self.player or int(npc_id) not in self._known_npc_ids:
@@ -1476,6 +1792,40 @@ class GameEngine:
         self.time_system.set_speed(speed)
         if self.player:
             self.player.set_time_speed(speed.value)
+
+    # ------------------------------------------------------------------
+    # Developer simulation controls
+    # ------------------------------------------------------------------
+    def get_debug_state(self) -> dict:
+        return {
+            "cultivationX10": self.debug_cultivation_x10,
+            "immortal": self.debug_immortal,
+            "autoBreakthrough": self.debug_auto_breakthrough,
+        }
+
+    def toggle_debug_cultivation(self) -> bool:
+        self.debug_cultivation_x10 = not self.debug_cultivation_x10
+        return self.debug_cultivation_x10
+
+    def toggle_debug_immortality(self) -> bool:
+        self.debug_immortal = not self.debug_immortal
+        if self.player:
+            self.player.debug_immortal = self.debug_immortal
+        return self.debug_immortal
+
+    def toggle_debug_auto_breakthrough(self) -> bool:
+        self.debug_auto_breakthrough = not self.debug_auto_breakthrough
+        return self.debug_auto_breakthrough
+
+    def debug_kill_player(self) -> tuple[bool, str]:
+        if not self.player:
+            return False, "Player is not initialized."
+        if self.debug_immortal:
+            return False, "Death was blocked: debug immortality is enabled."
+        if self._rebirth_pending is not None:
+            return False, "This incarnation has already ended."
+        died = self._handle_player_death("debug command", killer=None)
+        return (True, "Debug death triggered.") if died else (False, "Death could not be triggered.")
 
     def update(self) -> int:
         if not self._is_initialized:

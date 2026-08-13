@@ -94,8 +94,11 @@ class WorldGenerator:
         
         # Step 3: Factions
         sects = self._generate_factions(regions)
+
+        # Step 4: concrete places that make geography playable
+        places = self._generate_places(regions, sects)
         
-        # Step 4: NPCs - generate some NPCs for the world
+        # Step 5: NPCs - generate some NPCs for the world
         npcs = self._generate_npcs(regions, sects)
         
         # Create World object
@@ -108,6 +111,7 @@ class WorldGenerator:
             regions=regions,
             sects=sects,
             npcs=npcs,
+            places=places,
         )
         
         # Save to database
@@ -174,6 +178,10 @@ class WorldGenerator:
         num_regions = self.rng.randint(3, DEFAULT_WORLD_REGIONS)
         regions = []
         
+        anchors = [
+            (0.18, 0.36), (0.39, 0.25), (0.65, 0.30),
+            (0.78, 0.58), (0.51, 0.70), (0.25, 0.65),
+        ]
         for i in range(num_regions):
             region = Region(
                 id=i + 1,
@@ -184,6 +192,8 @@ class WorldGenerator:
                 danger_level=self.rng.randint(2, 8),
                 resources=self._generate_resources(),
                 hidden_locations=self.rng.randint(0, 2),
+                map_x=anchors[i % len(anchors)][0],
+                map_y=anchors[i % len(anchors)][1],
             )
             regions.append(region)
         
@@ -250,6 +260,56 @@ class WorldGenerator:
         root = self.rng.choice(self.SECT_ROOTS)
         suffix = self.rng.choice(self.SECT_SUFFIXES)
         return f"{prefix} {root} {suffix}"
+
+    def _generate_places(self, regions: list[Region], sects: list[dict]) -> list:
+        """Populate a compact map without turning every service into a marker."""
+        from world.places import WorldPlace
+
+        places = []
+        next_id = 1
+        hubs = ["Jade Crossing", "Willow Rest", "Cloudmarket", "River Lantern", "Stone Bell", "Autumn Gate"]
+        dangers = ["Howling Ravine", "Ashen Beastwood", "Drowned Catacombs", "Red Mist Hollow", "Broken Sword Field", "Whispering Fen"]
+        landmarks = ["Moonwatch Peak", "Five-Colored Spring", "Silent Grotto", "Old Dragon Ridge", "Starfall Terrace", "Yin Mirror Lake"]
+
+        for index, region in enumerate(regions):
+            offsets = [(-0.045, 0.025), (0.055, 0.040), (0.015, -0.070), (-0.065, -0.045)]
+            hub_kind = "city" if index in {1, 4} else "settlement"
+            hub_services = ["Shop", "Quest Board", "Tavern"] if hub_kind == "city" else ["Shop", "Quest Board"]
+            places.append(WorldPlace(
+                next_id, hubs[index % len(hubs)], hub_kind, region.id,
+                region.map_x + offsets[0][0], region.map_y + offsets[0][1],
+                "A living crossroads where mortals, wanderers and low-realm cultivators exchange news.",
+                services=hub_services,
+            ))
+            next_id += 1
+            places.append(WorldPlace(
+                next_id, dangers[index % len(dangers)], "danger", region.id,
+                region.map_x + offsets[1][0], region.map_y + offsets[1][1],
+                "An unstable wild place. Expeditions can bring resources, injuries or worse.",
+                danger=min(10, region.danger_level + 1), services=["Expedition"],
+            ))
+            next_id += 1
+
+            sect = next((row for row in sects if row["region_id"] == region.id), None)
+            if sect:
+                places.append(WorldPlace(
+                    next_id, sect["name"], "sect", region.id,
+                    region.map_x + offsets[2][0], region.map_y + offsets[2][1],
+                    "A protected mountain gate. Outsiders are turned away until they prove their cultivation.",
+                    services=["Sect Hall", "Pill Pavilion", "Scripture Hall"],
+                    sect_id=sect["id"], access_realm=2,
+                ))
+                next_id += 1
+
+            if region.hidden_locations:
+                places.append(WorldPlace(
+                    next_id, landmarks[index % len(landmarks)], "landmark", region.id,
+                    region.map_x + offsets[3][0], region.map_y + offsets[3][1],
+                    "A place where the land's spiritual character gathers into a visible omen.",
+                    danger=region.danger_level, services=["Cultivation", "Discovery"],
+                ))
+                next_id += 1
+        return places
     
     def _generate_npcs(self, regions: list[Region], sects: list[dict]) -> list:
         """Generate NPCs for the world (GDD 8.2)."""
@@ -314,26 +374,41 @@ class WorldGenerator:
             world.sect_stability, world.has_demons, world.heavenly_law
         ))
         
-        # Save regions
+        # Regions and sects reference each other. Insert the geography without
+        # controllers first, then factions, then wire control in a final pass.
+        # This also keeps repeated worlds coherent when SQLite auto IDs no longer
+        # happen to match the simulation's small per-world IDs.
+        region_db_ids = {}
         for region in world.regions:
             cursor.execute("""
                 INSERT INTO regions (name, type, qi_density, element, danger_level, controller_id, parent_world)
-                VALUES (?, ?, ?, ?, ?, ?, 1)
+                VALUES (?, ?, ?, ?, ?, NULL, 1)
             """, (
                 region.name, region.type, region.qi_density,
-                region.element, region.danger_level, region.controller_id
+                region.element, region.danger_level
             ))
+            region_db_ids[region.id] = cursor.lastrowid
         
         # Save sects
+        sect_db_ids = {}
         for sect in world.sects:
             cursor.execute("""
                 INSERT INTO sects (name, philosophy, speciality, character, region_id, reputation, resources_spirit_stones)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             """, (
                 sect['name'], sect['philosophy'], sect['speciality'],
-                sect['character'], sect['region_id'], sect['reputation'],
+                sect['character'], region_db_ids.get(sect['region_id']), sect['reputation'],
                 sect['resources_spirit_stones']
             ))
+            sect_db_ids[sect['id']] = cursor.lastrowid
+
+        for region in world.regions:
+            controller_db_id = sect_db_ids.get(region.controller_id)
+            if controller_db_id:
+                cursor.execute(
+                    "UPDATE regions SET controller_id = ? WHERE id = ?",
+                    (controller_db_id, region_db_ids[region.id]),
+                )
         
         self.db.commit()
         logger.info("World saved to database")
@@ -354,6 +429,7 @@ class World:
         regions: list[Region],
         sects: list[dict],
         npcs: Optional[list] = None,
+        places: Optional[list] = None,
     ):
         self.name = name
         self.seed = seed
@@ -363,6 +439,7 @@ class World:
         self.regions = regions
         self.sects = sects
         self.npcs = npcs or []  # List of NPC objects
+        self.places = places or []
         
         # Legacy generosity and other world rules (GDD 3.3)
         self.legacy_generosity = 5
@@ -390,6 +467,9 @@ class World:
                 region.controller_id = self.sects[index % len(self.sects)]['id']
         # Establish first masters from the generated living membership.
         self._refresh_sect_state(0)
+
+    def get_place(self, place_id: int):
+        return next((place for place in self.places if place.id == int(place_id)), None)
     
     def spawn_new_npc(self):
         """Create a new mortal generation without deleting historical characters."""

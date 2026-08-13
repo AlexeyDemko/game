@@ -6,37 +6,72 @@ import "../components"
 Item {
     id: root
 
+    function placeColor(kind) {
+        if (kind === "danger") return "#a94c3c"
+        if (kind === "sect") return "#765596"
+        if (kind === "city") return "#3e6f66"
+        if (kind === "landmark") return "#597fa0"
+        return "#557358"
+    }
+
     RowLayout {
         anchors.fill: parent
-        spacing: 14
+        spacing: 12
 
         GlassPanel {
-            id: mapPanel
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumWidth: 680
+            Layout.minimumWidth: 760
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 16
-                spacing: 10
+                anchors.margins: 12
+                spacing: 8
 
                 RowLayout {
                     Layout.fillWidth: true
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
-                        SectionTitle { text: gameBridge.worldInfo.name || "World" }
+                        SectionTitle { text: gameBridge.worldInfo.name || "Living World" }
                         Text {
-                            text: (gameBridge.worldInfo.era || "") + "  •  Qi " + (gameBridge.worldInfo.qiDensity || 0) + "  •  Aggression " + (gameBridge.worldInfo.aggressiveness || 0)
+                            text: (gameBridge.worldInfo.era || "") + "  ·  " + (gameBridge.worldInfo.regions || 0) + " regions  ·  " + gameBridge.places.length + " known places"
                             color: "#7f8eaa"
-                            font.pixelSize: 11
+                            font.pixelSize: 9
                         }
                     }
-                    Text {
-                        text: (gameBridge.worldInfo.livingNpcs || 0) + " living cultivators"
-                        color: "#62ddb0"
-                        font.pixelSize: 11
+                    Rectangle {
+                        Layout.preferredWidth: 300
+                        Layout.preferredHeight: 42
+                        radius: 8
+                        color: gameBridge.player.travelling ? "#263d48" : "#17263b"
+                        border.color: gameBridge.player.travelling ? "#7bb4a9" : "#32465f"
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 7
+                            spacing: 4
+                            Text {
+                                text: gameBridge.player.travelling
+                                      ? "Travelling to " + gameBridge.player.travelTarget + " · " + gameBridge.player.travelHours + "h"
+                                      : "At " + (gameBridge.player.place || "the road") + " · " + gameBridge.player.spiritStones + " spirit stones"
+                                color: gameBridge.player.travelling ? "#d8f2e8" : "#b7c5d7"
+                                font.pixelSize: 9
+                                font.bold: true
+                            }
+                            Rectangle {
+                                width: parent.width
+                                height: 5
+                                radius: 3
+                                color: "#101a28"
+                                Rectangle {
+                                    width: parent.width * (gameBridge.player.travelling ? gameBridge.player.travelProgress : 100) / 100
+                                    height: parent.height
+                                    radius: 3
+                                    color: gameBridge.player.travelling ? "#74b8a7" : "#637f72"
+                                    Behavior on width { NumberAnimation { duration: 500 } }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -45,36 +80,144 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     radius: 12
-                    color: "#0d172a"
-                    border.color: "#263a5e"
+                    color: "#b8dcd8"
+                    border.color: "#739b91"
+                    border.width: 2
                     clip: true
 
                     Canvas {
                         id: mapCanvas
                         anchors.fill: parent
+
+                        function coastline(ctx, w, h) {
+                            ctx.beginPath()
+                            ctx.moveTo(w * 0.055, h * 0.46)
+                            ctx.quadraticCurveTo(w * 0.035, h * 0.38, w * 0.09, h * 0.31)
+                            ctx.quadraticCurveTo(w * 0.13, h * 0.22, w * 0.23, h * 0.20)
+                            ctx.quadraticCurveTo(w * 0.27, h * 0.12, w * 0.36, h * 0.16)
+                            ctx.quadraticCurveTo(w * 0.43, h * 0.21, w * 0.48, h * 0.14)
+                            ctx.quadraticCurveTo(w * 0.55, h * 0.09, w * 0.62, h * 0.16)
+                            ctx.quadraticCurveTo(w * 0.70, h * 0.12, w * 0.75, h * 0.20)
+                            ctx.quadraticCurveTo(w * 0.84, h * 0.18, w * 0.88, h * 0.28)
+                            ctx.quadraticCurveTo(w * 0.96, h * 0.30, w * 0.90, h * 0.39)
+                            ctx.quadraticCurveTo(w * 0.98, h * 0.45, w * 0.90, h * 0.53)
+                            ctx.quadraticCurveTo(w * 0.91, h * 0.63, w * 0.80, h * 0.63)
+                            ctx.quadraticCurveTo(w * 0.76, h * 0.73, w * 0.66, h * 0.70)
+                            ctx.quadraticCurveTo(w * 0.60, h * 0.82, w * 0.49, h * 0.75)
+                            ctx.quadraticCurveTo(w * 0.42, h * 0.82, w * 0.34, h * 0.75)
+                            ctx.quadraticCurveTo(w * 0.27, h * 0.87, w * 0.19, h * 0.77)
+                            ctx.quadraticCurveTo(w * 0.10, h * 0.78, w * 0.11, h * 0.67)
+                            ctx.quadraticCurveTo(w * 0.04, h * 0.60, w * 0.075, h * 0.52)
+                            ctx.quadraticCurveTo(w * 0.095, h * 0.48, w * 0.055, h * 0.46)
+                            ctx.closePath()
+                        }
+
                         onPaint: {
                             var ctx = getContext("2d")
                             ctx.clearRect(0, 0, width, height)
 
-                            ctx.strokeStyle = "#182946"
+                            var ocean = ctx.createLinearGradient(0, 0, 0, height)
+                            ocean.addColorStop(0, "#cfe9e4")
+                            ocean.addColorStop(1, "#9ccdc9")
+                            ctx.fillStyle = ocean
+                            ctx.fillRect(0, 0, width, height)
+
+                            // Quiet cartographic grid and water-current marks.
+                            ctx.strokeStyle = "rgba(78, 142, 134, 0.22)"
                             ctx.lineWidth = 1
-                            for (var gx = 60; gx < width; gx += 60) {
+                            for (var gx = 45; gx < width; gx += 90) {
                                 ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke()
                             }
-                            for (var gy = 60; gy < height; gy += 60) {
+                            for (var gy = 45; gy < height; gy += 90) {
                                 ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke()
                             }
+                            ctx.strokeStyle = "rgba(78, 145, 136, 0.46)"
+                            for (var wave = 0; wave < 18; ++wave) {
+                                var wx = (wave * 137) % Math.max(1, width)
+                                var wy = 30 + ((wave * 83) % Math.max(1, height - 60))
+                                ctx.beginPath(); ctx.arc(wx, wy, 10, Math.PI * 0.12, Math.PI * 0.88); ctx.stroke()
+                            }
 
-                            var links = gameBridge.regionConnections
-                            ctx.strokeStyle = "#4a6289"
+                            coastline(ctx, width, height)
+                            var land = ctx.createLinearGradient(0, height * 0.1, 0, height * 0.85)
+                            land.addColorStop(0, "#dce9a9")
+                            land.addColorStop(0.48, "#cbdc8d")
+                            land.addColorStop(1, "#b5c97d")
+                            ctx.fillStyle = land
+                            ctx.fill()
+
+                            ctx.save()
+                            coastline(ctx, width, height)
+                            ctx.clip()
+
+                            // Regional biomes blend into one landmass.
+                            var regions = gameBridge.regions
+                            var biomeColors = [
+                                [75, 158, 87], [203, 193, 104], [72, 148, 104],
+                                [165, 144, 91], [130, 177, 91], [65, 143, 91]
+                            ]
+                            for (var r = 0; r < regions.length; ++r) {
+                                var region = regions[r]
+                                var cx = region.x * width
+                                var cy = region.y * height
+                                var gradient = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(width, height) * 0.25)
+                                var bc = biomeColors[r % biomeColors.length]
+                                gradient.addColorStop(0, "rgba(" + bc[0] + "," + bc[1] + "," + bc[2] + ",0.78)")
+                                gradient.addColorStop(1, "rgba(" + bc[0] + "," + bc[1] + "," + bc[2] + ",0.02)")
+                                ctx.fillStyle = gradient
+                                ctx.fillRect(0, 0, width, height)
+                            }
+
+                            // Forest texture is deterministic and therefore stable between refreshes.
+                            for (var tree = 0; tree < 150; ++tree) {
+                                var tx = ((tree * 67) % 860) / 860 * width
+                                var ty = (0.15 + (((tree * 41) % 610) / 610) * 0.61) * height
+                                ctx.fillStyle = tree % 3 === 0 ? "rgba(45,126,76,0.46)" : "rgba(67,145,83,0.38)"
+                                ctx.beginPath(); ctx.arc(tx, ty, 1.3 + (tree % 3), 0, Math.PI * 2); ctx.fill()
+                            }
+
+                            // Mountain chains and two rivers give the eye landmarks to follow.
+                            ctx.strokeStyle = "rgba(92,78,57,0.64)"
+                            ctx.fillStyle = "rgba(171,155,111,0.68)"
+                            ctx.lineWidth = 1.2
+                            for (var mountain = 0; mountain < 17; ++mountain) {
+                                var mx = width * (0.28 + mountain * 0.025)
+                                var my = height * (0.43 + Math.sin(mountain * 0.72) * 0.08)
+                                ctx.beginPath(); ctx.moveTo(mx - 7, my + 6); ctx.lineTo(mx, my - 7 - mountain % 3); ctx.lineTo(mx + 8, my + 6); ctx.closePath(); ctx.fill(); ctx.stroke()
+                            }
+                            ctx.strokeStyle = "rgba(55,142,172,0.82)"
                             ctx.lineWidth = 2
-                            for (var i = 0; i < links.length; ++i) {
-                                var link = links[i]
+                            ctx.beginPath(); ctx.moveTo(width * 0.43, height * 0.36); ctx.bezierCurveTo(width * 0.48, height * 0.42, width * 0.45, height * 0.61, width * 0.57, height * 0.76); ctx.stroke()
+                            ctx.beginPath(); ctx.moveTo(width * 0.70, height * 0.24); ctx.bezierCurveTo(width * 0.66, height * 0.39, width * 0.79, height * 0.47, width * 0.82, height * 0.63); ctx.stroke()
+
+                            // Roads connect services, while the land remains continuous.
+                            var roads = gameBridge.placeConnections
+                            for (var i = 0; i < roads.length; ++i) {
+                                var road = roads[i]
+                                ctx.strokeStyle = road.major ? "rgba(112,87,57,0.72)" : "rgba(126,102,69,0.56)"
+                                ctx.lineWidth = road.major ? 2.2 : 1.2
+                                if (ctx.setLineDash) ctx.setLineDash(road.major ? [7, 4] : [3, 4])
                                 ctx.beginPath()
-                                ctx.moveTo(link.x1 * width, link.y1 * height)
-                                ctx.lineTo(link.x2 * width, link.y2 * height)
+                                ctx.moveTo(road.x1 * width, road.y1 * height)
+                                var bend = ((i % 2) ? 1 : -1) * 18
+                                ctx.quadraticCurveTo((road.x1 + road.x2) * width / 2 + bend, (road.y1 + road.y2) * height / 2, road.x2 * width, road.y2 * height)
                                 ctx.stroke()
                             }
+                            if (ctx.setLineDash) ctx.setLineDash([])
+                            ctx.restore()
+
+                            coastline(ctx, width, height)
+                            ctx.strokeStyle = "rgba(54,84,62,0.38)"
+                            ctx.lineWidth = 8
+                            ctx.stroke()
+                            coastline(ctx, width, height)
+                            ctx.strokeStyle = "#395948"
+                            ctx.lineWidth = 2
+                            ctx.stroke()
+
+                            // Small southern island.
+                            ctx.beginPath(); ctx.ellipse(width * 0.18, height * 0.86, width * 0.045, height * 0.028, -0.2, 0, Math.PI * 2)
+                            ctx.fillStyle = "#87b77c"; ctx.fill(); ctx.strokeStyle = "#496b50"; ctx.stroke()
                         }
                     }
 
@@ -85,52 +228,35 @@ Item {
 
                     Repeater {
                         model: gameBridge.regions
-                        delegate: Rectangle {
+                        delegate: Text {
                             required property var modelData
-                            width: 150
-                            height: 64
+                            x: modelData.x * mapArea.width - width / 2
+                            y: modelData.y * mapArea.height + 30
+                            z: 3
+                            text: modelData.name.toUpperCase()
+                            color: "#315c49"
+                            opacity: 0.34
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.letterSpacing: 1.8
+                        }
+                    }
+
+                    Repeater {
+                        model: gameBridge.places
+                        delegate: MapPlaceMarker {
+                            required property var modelData
                             x: modelData.x * mapArea.width - width / 2
                             y: modelData.y * mapArea.height - height / 2
-                            radius: 12
-                            color: modelData.selected ? "#253d63" : "#162641"
-                            border.width: modelData.playerHere ? 2 : 1
-                            border.color: modelData.playerHere ? "#dcb45c" : (modelData.selected ? "#6290cf" : "#334b72")
-
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: 2
-                                Text {
-                                    width: 136
-                                    text: modelData.name
-                                    color: "#edf2fb"
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                    horizontalAlignment: Text.AlignHCenter
-                                    elide: Text.ElideRight
-                                }
-                                Text {
-                                    width: 136
-                                    text: modelData.type + "  •  Qi " + modelData.qi + "  •  D" + modelData.danger
-                                    color: "#8092b2"
-                                    font.pixelSize: 9
-                                    horizontalAlignment: Text.AlignHCenter
-                                }
-                                Text {
-                                    width: 136
-                                    text: modelData.playerHere ? "YOU ARE HERE" : (modelData.controller && modelData.controller !== "Unclaimed" ? modelData.controller : "UNCLAIMED")
-                                    color: modelData.playerHere ? "#e2bb62" : "#62789b"
-                                    font.pixelSize: 8
-                                    font.bold: modelData.playerHere
-                                    horizontalAlignment: Text.AlignHCenter
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: gameBridge.selectRegion(modelData.id)
-                            }
+                            z: selected ? 12 : 8
+                            kind: modelData.kind
+                            label: modelData.name
+                            selected: modelData.selected
+                            locked: modelData.locked
+                            playerHere: modelData.playerHere
+                            questTarget: modelData.questTarget
+                            danger: modelData.danger
+                            onClicked: gameBridge.selectPlace(modelData.id)
                         }
                     }
 
@@ -138,56 +264,25 @@ Item {
                         model: gameBridge.worldEntities
                         delegate: Item {
                             required property var modelData
-                            width: modelData.player ? 18 : (modelData.tracked ? 14 : 10)
-                            height: width
+                            visible: modelData.player === true || modelData.tracked === true
+                            width: modelData.player ? 38 : 28
+                            height: modelData.player ? 52 : 40
                             x: modelData.x * mapArea.width - width / 2
                             y: modelData.y * mapArea.height - height / 2
-                            z: 10
-                            Behavior on x { NumberAnimation { duration: 520; easing.type: Easing.InOutQuad } }
-                            Behavior on y { NumberAnimation { duration: 520; easing.type: Easing.InOutQuad } }
-
-                            Rectangle {
+                            z: 18
+                            // Python advances NPC coordinates in small real-time
+                            // steps; this short blend only hides refresh cadence.
+                            Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.Linear } }
+                            Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.Linear } }
+                            CultivatorAvatar {
                                 anchors.fill: parent
-                                radius: width / 2
-                                color: modelData.player ? "#f3c866" : (modelData.tracked ? "#ff718a" : (modelData.known ? "#6ad8b0" : "#51627f"))
-                                border.width: modelData.player || modelData.tracked ? 2 : 1
-                                border.color: "#f6f0de"
-                            }
-                            Text {
-                                visible: modelData.player || modelData.tracked
-                                anchors.left: parent.right
-                                anchors.leftMargin: 5
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.name
-                                color: modelData.player ? "#f3c866" : "#dce4f5"
-                                font.pixelSize: 9
-                                font.bold: true
-                            }
-                        }
-                    }
-
-
-                    Repeater {
-                        model: gameBridge.worldIncidents
-                        delegate: Item {
-                            required property var modelData
-                            width: 28; height: 28
-                            x: modelData.x * mapArea.width - width / 2
-                            y: modelData.y * mapArea.height - height / 2
-                            z: 20
-                            Rectangle {
-                                anchors.fill: parent; radius: 14
-                                color: modelData.type === "death" || modelData.type === "player_death" ? "#6d3341" : (modelData.type === "sect_war" ? "#74482b" : "#243b5c")
-                                border.color: "#c6d2e5"; border.width: 1
-                                Text { anchors.centerIn: parent; text: modelData.icon; color: "#f1e5d1"; font.pixelSize: 14 }
-                            }
-                            ToolTip.visible: incidentMouse.containsMouse
-                            ToolTip.text: modelData.title
-                            MouseArea { id: incidentMouse; anchors.fill: parent; hoverEnabled: true }
-                            SequentialAnimation on scale {
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 0.94; to: 1.08; duration: 800; easing.type: Easing.InOutSine }
-                                NumberAnimation { from: 1.08; to: 0.94; duration: 800; easing.type: Easing.InOutSine }
+                                compact: true
+                                player: modelData.player === true
+                                tracked: modelData.tracked === true
+                                accent: modelData.player ? "#d59b25" : "#bd4960"
+                                robeColor: "#31465d"
+                                showSword: modelData.path === "Sword"
+                                activity: modelData.activity || "travel"
                             }
                         }
                     }
@@ -195,19 +290,20 @@ Item {
                     Rectangle {
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
-                        anchors.margins: 12
-                        width: legendRow.implicitWidth + 20
-                        height: 32
-                        radius: 8
-                        color: "#b00a1324"
+                        anchors.margins: 10
+                        width: legend.implicitWidth + 22
+                        height: 28
+                        radius: 7
+                        color: "#eaf4dfdd"
+                        border.color: "#739082"
                         Row {
-                            id: legendRow
+                            id: legend
                             anchors.centerIn: parent
                             spacing: 12
-                            Text { text: "● You"; color: "#f3c866"; font.pixelSize: 9 }
-                            Text { text: "● Tracked"; color: "#ff718a"; font.pixelSize: 9 }
-                            Text { text: "● Known"; color: "#6ad8b0"; font.pixelSize: 9 }
-                            Text { text: "● Unknown"; color: "#71809c"; font.pixelSize: 9 }
+                            Text { text: "▣ City"; color: "#33584e"; font.pixelSize: 8 }
+                            Text { text: "⌂ Settlement"; color: "#476545"; font.pixelSize: 8 }
+                            Text { text: "△ Sect"; color: "#684f7d"; font.pixelSize: 8 }
+                            Text { text: "▲ Danger"; color: "#8e392f"; font.pixelSize: 8 }
                         }
                     }
                 }
@@ -215,93 +311,176 @@ Item {
         }
 
         GlassPanel {
-            Layout.preferredWidth: 330
-            Layout.minimumWidth: 290
+            Layout.preferredWidth: 340
+            Layout.minimumWidth: 310
             Layout.fillHeight: true
 
-            ColumnLayout {
+            Flickable {
                 anchors.fill: parent
-                anchors.margins: 18
-                spacing: 12
+                anchors.margins: 14
+                contentWidth: width
+                contentHeight: placeInfo.implicitHeight + 30
+                clip: true
+                ScrollBar.vertical: ScrollBar { }
 
-                Text {
-                    text: gameBridge.selectedRegion.name || "Select a region"
-                    color: "#67dfb1"
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                }
-                Text {
-                    text: gameBridge.selectedRegion.type ? gameBridge.selectedRegion.type + " • " + gameBridge.selectedRegion.element : "Click a region node to inspect it."
-                    color: "#8d9bb7"
-                    font.pixelSize: 12
-                }
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#2b3b61" }
+                ColumnLayout {
+                    id: placeInfo
+                    width: parent.width - 8
+                    spacing: 10
 
-                GridLayout {
-                    columns: 2
-                    columnSpacing: 18
-                    rowSpacing: 10
-                    Text { text: "Qi density"; color: "#7787a5"; font.pixelSize: 11 }
-                    Text { text: (gameBridge.selectedRegion.qi || "—") + "/10"; color: "#e7edf8"; font.bold: true }
-                    Text { text: "Danger"; color: "#7787a5"; font.pixelSize: 11 }
-                    Text { text: (gameBridge.selectedRegion.danger || "—") + "/10"; color: "#e7edf8"; font.bold: true }
-                    Text { text: "Cultivators"; color: "#7787a5"; font.pixelSize: 11 }
-                    Text { text: gameBridge.selectedRegion.npcCount === undefined ? "—" : gameBridge.selectedRegion.npcCount; color: "#e7edf8"; font.bold: true }
-                    Text { text: "Known"; color: "#7787a5"; font.pixelSize: 11 }
-                    Text { text: gameBridge.selectedRegion.knownCount === undefined ? "—" : gameBridge.selectedRegion.knownCount; color: "#e7edf8"; font.bold: true }
-                    Text { text: "Hidden places"; color: "#7787a5"; font.pixelSize: 11 }
-                    Text { text: gameBridge.selectedRegion.hidden === undefined ? "—" : gameBridge.selectedRegion.hidden; color: "#e7edf8"; font.bold: true }
-                    Text { text: "Controlled by"; color: "#7787a5"; font.pixelSize: 11 }
-                    Text { text: gameBridge.selectedRegion.controller || "Unclaimed"; color: "#d0b16a"; font.bold: true; elide: Text.ElideRight }
-                }
+                    Text {
+                        text: gameBridge.selectedPlace.name || "Select a place"
+                        color: root.placeColor(gameBridge.selectedPlace.kindKey)
+                        font.pixelSize: 18
+                        font.weight: Font.DemiBold
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        text: gameBridge.selectedPlace.kind
+                              ? gameBridge.selectedPlace.kind + " · " + gameBridge.selectedPlace.region
+                              : "Cities, sects and dangerous places live inside the regions."
+                        color: "#8493ad"
+                        font.pixelSize: 10
+                    }
+                    Text {
+                        text: gameBridge.selectedPlace.description || ""
+                        color: "#b6c1d3"
+                        font.pixelSize: 9
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
 
-                SectionTitle { text: "Resources" }
-                Text {
-                    text: gameBridge.selectedRegion.resources || "Unknown"
-                    color: "#aeb9cf"
-                    font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
+                    Rectangle {
+                        visible: gameBridge.selectedPlace.locked === true
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 46
+                        radius: 8
+                        color: "#322631"
+                        border.color: "#76596e"
+                        Text { anchors.centerIn: parent; width: parent.width - 18; text: "Gate closed · " + gameBridge.selectedPlace.lockReason; color: "#d2a8bb"; font.pixelSize: 9; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+                    }
 
-                SectionTitle { text: "Routes" }
-                Text {
-                    text: gameBridge.selectedRegion.connections || "None"
-                    color: "#aeb9cf"
-                    font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
+                    GridLayout {
+                        visible: !!gameBridge.selectedPlace.id
+                        columns: 2
+                        Layout.fillWidth: true
+                        Text { text: "Danger"; color: "#7787a2"; font.pixelSize: 9 }
+                        Text { text: gameBridge.selectedPlace.danger || 0; color: (gameBridge.selectedPlace.danger || 0) >= 7 ? "#dc7b76" : "#dce5f2"; font.bold: true }
+                        Text { text: "Services"; color: "#7787a2"; font.pixelSize: 9 }
+                        Text { text: gameBridge.selectedPlace.services || "None"; color: "#c1ccdc"; font.pixelSize: 9; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                    }
 
-                Rectangle {
-                    visible: gameBridge.selectedRegion.playerHere === true
-                    Layout.fillWidth: true
-                    height: 42
-                    radius: 9
-                    color: "#2b302e"
-                    border.color: "#c6a753"
-                    Text { anchors.centerIn: parent; text: "You are here  •  " + (gameBridge.player.activity || "cultivate"); color: "#e8ca7a"; font.pixelSize: 11; font.bold: true }
-                }
+                    Button {
+                        id: travelButton
+                        visible: gameBridge.selectedPlace.canTravel === true
+                        Layout.fillWidth: true
+                        implicitHeight: 40
+                        text: "Begin journey"
+                        background: Rectangle { radius: 8; color: travelButton.hovered ? "#397d69" : "#2c6556"; border.color: "#5ea58d" }
+                        contentItem: Text { text: travelButton.text; color: "#eff7f3"; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: gameBridge.travelToPlace(gameBridge.selectedPlace.id)
+                    }
 
-                Button {
-                    visible: gameBridge.selectedRegion.canTravel === true
-                    Layout.fillWidth: true
-                    implicitHeight: 42
-                    text: "Travel here"
-                    background: Rectangle { radius: 9; color: parent.hovered ? "#387866" : "#2b6154"; border.color: "#5ca98f" }
-                    contentItem: Text { text: parent.text; color: "#edf5f2"; font.pixelSize: 11; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                    onClicked: gameBridge.travelToRegion(gameBridge.selectedRegion.id)
-                }
-                Item { Layout.fillHeight: true }
+                    Rectangle { visible: !!gameBridge.selectedPlace.id; Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#293a57" }
 
-                Text {
-                    text: "Map 2.0 shows travel, battles, deaths, exceptional births, sect wars and territory changes from the live simulation."
-                    color: "#5f6c87"
-                    font.pixelSize: 9
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
+                    SectionTitle { visible: gameBridge.selectedPlace.hasShop === true; text: "Local Shop" }
+                    Text {
+                        visible: gameBridge.selectedPlace.hasShop === true
+                        text: gameBridge.selectedPlace.playerHere ? "Your purse: " + gameBridge.player.spiritStones + " spirit stones" : "Travel here to trade."
+                        color: "#8797b1"
+                        font.pixelSize: 9
+                    }
+                    Repeater {
+                        model: gameBridge.selectedPlace.hasShop ? gameBridge.shopStock : []
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 54
+                            radius: 7
+                            color: "#111f34"
+                            border.color: "#2c405d"
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text { text: modelData.name; color: "#dce5f2"; font.pixelSize: 9; font.bold: true }
+                                    Text { text: modelData.description; color: "#74849e"; font.pixelSize: 8; elide: Text.ElideRight; Layout.fillWidth: true }
+                                }
+                                Button {
+                                    id: buyButton
+                                    implicitWidth: 58
+                                    implicitHeight: 30
+                                    text: modelData.price + " ◇"
+                                    enabled: gameBridge.selectedPlace.playerHere === true
+                                    onClicked: gameBridge.buyShopItem(gameBridge.selectedPlace.id, modelData.key)
+                                }
+                            }
+                        }
+                    }
+                    Button {
+                        id: sellButton
+                        visible: gameBridge.selectedPlace.hasShop === true && gameBridge.selectedPlace.playerHere === true
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        text: "Sell common junk"
+                        onClicked: gameBridge.sellCommonJunk(gameBridge.selectedPlace.id)
+                    }
+
+                    SectionTitle { visible: gameBridge.selectedPlace.hasQuestBoard === true; text: "Quest Board" }
+                    Rectangle {
+                        visible: gameBridge.selectedPlace.hasQuestBoard === true && !!gameBridge.selectedPlace.quest.id
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 104
+                        radius: 8
+                        color: "#1d2638"
+                        border.color: "#766545"
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            spacing: 4
+                            Text { text: gameBridge.selectedPlace.quest.name || "Commission"; color: "#e1c47b"; font.pixelSize: 10; font.bold: true }
+                            Text { text: gameBridge.selectedPlace.quest.description || ""; color: "#aeb9cb"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.fillHeight: true }
+                            Button {
+                                id: acceptButton
+                                Layout.alignment: Qt.AlignRight
+                                implicitWidth: 84
+                                implicitHeight: 28
+                                text: "Accept"
+                                enabled: gameBridge.selectedPlace.playerHere === true
+                                onClicked: gameBridge.acceptQuest(gameBridge.selectedPlace.quest.id)
+                            }
+                        }
+                    }
+
+                    SectionTitle { visible: gameBridge.activeQuests.length > 0; text: "Active Quests" }
+                    Repeater {
+                        model: gameBridge.activeQuests
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 88
+                            radius: 8
+                            color: modelData.state === "return" ? "#183328" : "#151f32"
+                            border.color: modelData.state === "return" ? "#4f8b70" : "#2c3d57"
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                Text { text: modelData.name; color: "#d8e2ef"; font.pixelSize: 9; font.bold: true }
+                                Text { text: modelData.description; color: "#8392a9"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.fillHeight: true }
+                                Button {
+                                    visible: modelData.state === "return" && modelData.giver_place_id === gameBridge.selectedPlace.id && gameBridge.selectedPlace.playerHere === true
+                                    Layout.alignment: Qt.AlignRight
+                                    implicitWidth: 92
+                                    implicitHeight: 26
+                                    text: "Claim reward"
+                                    onClicked: gameBridge.claimQuest(modelData.id)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

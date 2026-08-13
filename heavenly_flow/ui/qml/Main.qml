@@ -12,11 +12,15 @@ ApplicationWindow {
     minimumWidth: 1180
     minimumHeight: 720
     title: "Heavenly Flow - 天道流转"
-    color: "#0d1424"
+    color: window.lightTheme ? "#d8e3df" : "#0d1424"
 
     property int currentPage: 0
+    property bool lightTheme: false
     property string toastText: ""
     property bool toastSuccess: true
+    property var rebirthStateSafe: gameBridge.rebirthState || ({})
+    property var rebirthSummarySafe: (rebirthStateSafe && rebirthStateSafe.summary) ? rebirthStateSafe.summary : ({})
+    property var debugStateSafe: gameBridge.debugState || ({})
 
     function speedColor(speed) {
         if (speed === "paused") return "#b7485a"
@@ -50,8 +54,8 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 76
-            color: "#111b30"
-            border.color: "#243553"
+            color: window.lightTheme ? "#edf2ec" : "#111b30"
+            border.color: window.lightTheme ? "#b9c9c2" : "#243553"
 
             RowLayout {
                 anchors.fill: parent
@@ -63,31 +67,82 @@ ApplicationWindow {
                     spacing: 10
                     Rectangle {
                         width: 36; height: 36; radius: 10
-                        color: "#273b62"; border.color: "#6a78b1"
+                        color: window.lightTheme ? "#d8e5dd" : "#273b62"; border.color: window.lightTheme ? "#79958a" : "#6a78b1"
                         Text { anchors.centerIn: parent; text: "☯"; color: "#d9c678"; font.pixelSize: 21 }
                     }
                     ColumnLayout {
                         spacing: 0
-                        Text { text: "HEAVENLY FLOW"; color: "#edf1f9"; font.pixelSize: 17; font.weight: Font.DemiBold; font.letterSpacing: 1.0 }
-                        Text { text: "天道流转  •  living cultivation world"; color: "#6f7d99"; font.pixelSize: 9 }
+                        Text { text: "HEAVENLY FLOW"; color: window.lightTheme ? "#243d45" : "#edf1f9"; font.pixelSize: 17; font.weight: Font.DemiBold; font.letterSpacing: 1.0 }
+                        Text { text: "天道流转  •  living cultivation world"; color: window.lightTheme ? "#617b78" : "#6f7d99"; font.pixelSize: 9 }
                     }
                 }
 
                 Item { Layout.fillWidth: true }
 
+                RowLayout {
+                    spacing: 5
+
+                    Repeater {
+                        model: [
+                            { id: "cultivation", label: "CULT ×10", active: window.debugStateSafe.cultivationX10 === true },
+                            { id: "immortal", label: "IMMORTAL", active: window.debugStateSafe.immortal === true },
+                            { id: "breakthrough", label: "AUTO ↑", active: window.debugStateSafe.autoBreakthrough === true }
+                        ]
+                        delegate: Button {
+                            required property var modelData
+                            implicitWidth: modelData.id === "immortal" ? 82 : 72
+                            implicitHeight: 34
+                            background: Rectangle {
+                                radius: 7
+                                color: modelData.active ? "#28765f" : (parent.hovered ? (window.lightTheme ? "#d5e2dc" : "#25334a") : (window.lightTheme ? "#e3ebe6" : "#18243a"))
+                                border.width: 1
+                                border.color: modelData.active ? "#67dcb0" : (window.lightTheme ? "#9db3aa" : "#344763")
+                            }
+                            contentItem: Text {
+                                text: modelData.label
+                                color: modelData.active ? "#f2fff8" : (window.lightTheme ? "#405b5b" : "#9ba9bf")
+                                font.pixelSize: 9
+                                font.bold: true
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: {
+                                if (modelData.id === "cultivation") gameBridge.toggleDebugCultivation()
+                                else if (modelData.id === "immortal") gameBridge.toggleDebugImmortality()
+                                else gameBridge.toggleDebugAutoBreakthrough()
+                            }
+                            ToolTip.visible: hovered
+                            ToolTip.text: modelData.id === "cultivation" ? "Multiply cultivation practice by ten" : (modelData.id === "immortal" ? "Block every cause of player death" : "Attempt a breakthrough as soon as it becomes available")
+                        }
+                    }
+
+                    Button {
+                        implicitWidth: 50; implicitHeight: 34
+                        background: Rectangle {
+                            radius: 7
+                            color: parent.hovered ? "#873f50" : "#5e3040"
+                            border.color: "#a85d70"
+                        }
+                        contentItem: Text { text: "☠"; color: "#ffe9ed"; font.pixelSize: 15; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: gameBridge.debugKillPlayer()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "End the current incarnation"
+                    }
+                }
+
                 Rectangle {
                     implicitWidth: timeRow.implicitWidth + 24
                     implicitHeight: 40
                     radius: 9
-                    color: "#0e192c"
-                    border.color: "#283a5b"
+                    color: window.lightTheme ? "#dce7e0" : "#0e192c"
+                    border.color: window.lightTheme ? "#a9beb4" : "#283a5b"
                     Row {
                         id: timeRow
                         anchors.centerIn: parent
                         spacing: 9
                         Text { text: "DAY " + gameBridge.gameTime.day; color: "#67ddb0"; font.family: "Consolas"; font.pixelSize: 11; font.bold: true }
                         Text { text: "·"; color: "#53617b" }
-                        Text { text: "HOUR " + gameBridge.gameTime.hour; color: "#bfc8da"; font.family: "Consolas"; font.pixelSize: 11 }
+                        Text { text: "HOUR " + gameBridge.gameTime.hour; color: window.lightTheme ? "#405a59" : "#bfc8da"; font.family: "Consolas"; font.pixelSize: 11 }
                         Text { text: "·"; color: "#53617b" }
                         Text { text: "T" + gameBridge.gameTime.tick; color: "#7586a6"; font.family: "Consolas"; font.pixelSize: 10 }
                     }
@@ -126,6 +181,26 @@ ApplicationWindow {
                         }
                     }
                 }
+
+                Button {
+                    implicitWidth: 44
+                    implicitHeight: 38
+                    background: Rectangle {
+                        radius: 8
+                        color: parent.hovered ? (window.lightTheme ? "#cbdcd4" : "#27364f") : (window.lightTheme ? "#dce8e1" : "#18243a")
+                        border.color: window.lightTheme ? "#9db4aa" : "#344763"
+                    }
+                    contentItem: Text {
+                        text: window.lightTheme ? "☾" : "☀"
+                        color: window.lightTheme ? "#385657" : "#f2d784"
+                        font.pixelSize: 16
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: window.lightTheme = !window.lightTheme
+                    ToolTip.visible: hovered
+                    ToolTip.text: window.lightTheme ? "Switch to the original dark theme" : "Switch to the light theme"
+                }
             }
         }
 
@@ -137,8 +212,8 @@ ApplicationWindow {
             Rectangle {
                 Layout.preferredWidth: 194
                 Layout.fillHeight: true
-                color: "#0f182a"
-                border.color: "#1d2b45"
+                color: window.lightTheme ? "#e7ede8" : "#0f182a"
+                border.color: window.lightTheme ? "#b8c8c1" : "#1d2b45"
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -147,7 +222,7 @@ ApplicationWindow {
 
                     Text {
                         text: "OBSERVE"
-                        color: "#53627d"
+                        color: window.lightTheme ? "#627a76" : "#53627d"
                         font.pixelSize: 9
                         font.bold: true
                         font.letterSpacing: 1.2
@@ -165,13 +240,13 @@ ApplicationWindow {
 
                     Item { Layout.fillHeight: true }
 
-                    Rectangle { Layout.fillWidth: true; height: 1; color: "#22314b" }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: window.lightTheme ? "#bdcbc5" : "#22314b" }
                     Text {
                         Layout.fillWidth: true
                         Layout.leftMargin: 10
                         Layout.bottomMargin: 8
                         text: (gameBridge.player.realm || "") + "\n" + (gameBridge.player.region || "")
-                        color: "#65748f"
+                        color: window.lightTheme ? "#58716e" : "#65748f"
                         font.pixelSize: 9
                         lineHeight: 1.4
                         elide: Text.ElideRight
@@ -182,7 +257,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: "#0d1424"
+                color: window.lightTheme ? "#d8e3df" : "#0d1424"
 
                 StackLayout {
                     anchors.fill: parent
@@ -208,34 +283,40 @@ ApplicationWindow {
     Rectangle {
         id: rebirthVeil
         anchors.fill: parent
-        visible: gameBridge.rebirthState.pending === true
-        color: "#d9070c18"
+        visible: window.rebirthStateSafe.pending === true
+        color: "#e6070c18"
         z: 80
 
         MouseArea { anchors.fill: parent }
 
         Rectangle {
+            id: rebirthCard
             anchors.centerIn: parent
-            width: Math.min(parent.width - 80, 920)
-            height: Math.min(parent.height - 80, 720)
+            width: Math.min(parent.width - 80, 940)
+            height: Math.min(parent.height - 70, 760)
             radius: 18
             color: "#111d32"
             border.color: "#8d6e45"
             border.width: 2
 
+            property var chosenPerk: {
+                var rows = window.rebirthStateSafe.perks || []
+                return perkCombo.currentIndex >= 0 && perkCombo.currentIndex < rows.length ? rows[perkCombo.currentIndex] : ({})
+            }
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 24
-                spacing: 13
+                spacing: 12
 
                 Text { text: "LIFE ENDED"; color: "#e3bd6a"; font.pixelSize: 11; font.bold: true; font.letterSpacing: 2.0; Layout.alignment: Qt.AlignHCenter }
                 Text {
-                    text: (gameBridge.rebirthState.summary.name || "A cultivator") + " has returned to the cycle"
+                    text: (window.rebirthSummarySafe.name || "A cultivator") + " has returned to the cycle"
                     color: "#f0f3f9"; font.pixelSize: 23; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter
                 }
                 Text {
-                    text: "Age " + Number(gameBridge.rebirthState.summary.age || 0).toFixed(1) + "  •  " + (gameBridge.rebirthState.summary.realm || "Unknown realm") + "\n" + (gameBridge.rebirthState.summary.cause || "Fate reached its end")
-                    color: "#9eabc0"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.alignment: Qt.AlignHCenter
+                    text: "Age " + Number(window.rebirthSummarySafe.age || 0).toFixed(1) + "  •  " + (window.rebirthSummarySafe.realm || "Unknown realm") + "\n" + (window.rebirthSummarySafe.cause || "Fate reached its end")
+                    color: "#aab7cc"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.alignment: Qt.AlignHCenter
                 }
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: "#35425b" }
@@ -245,17 +326,17 @@ ApplicationWindow {
                     spacing: 12
                     Repeater {
                         model: [
-                            {label: "Dao Points", value: gameBridge.rebirthState.daoPoints || 0},
-                            {label: "Battles", value: gameBridge.rebirthState.summary.battles || 0},
-                            {label: "Victories", value: gameBridge.rebirthState.summary.victories || 0},
-                            {label: "Breakthroughs", value: gameBridge.rebirthState.summary.breakthroughs || 0}
+                            {label: "Dao Points", value: window.rebirthStateSafe.daoPoints || 0},
+                            {label: "Battles", value: window.rebirthSummarySafe.battles || 0},
+                            {label: "Victories", value: window.rebirthSummarySafe.victories || 0},
+                            {label: "Breakthroughs", value: window.rebirthSummarySafe.breakthroughs || 0}
                         ]
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true; height: 70; radius: 9; color: "#0d1728"; border.color: "#283955"
                             Column { anchors.centerIn: parent; spacing: 4
                                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.value; color: "#65ddb0"; font.pixelSize: 18; font.bold: true }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.label; color: "#71819b"; font.pixelSize: 9 }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.label; color: "#8796af"; font.pixelSize: 9 }
                             }
                         }
                     }
@@ -268,30 +349,46 @@ ApplicationWindow {
                     columns: 2
                     columnSpacing: 14; rowSpacing: 10
 
-                    Text { text: "Rebirth perk"; color: "#8090aa"; font.pixelSize: 10 }
-                    ComboBox {
+                    Text { text: "Rebirth perk"; color: "#93a2bb"; font.pixelSize: 10 }
+                    DarkComboBox {
                         id: perkCombo; Layout.fillWidth: true
-                        model: gameBridge.rebirthState.perks || []
-                        textRole: "name"; valueRole: "id"
-                        delegate: ItemDelegate {
-                            required property var modelData
-                            width: perkCombo.width
-                            enabled: modelData.affordable !== false
-                            contentItem: Text { text: modelData.name + (modelData.cost > 0 ? "  •  " + modelData.cost + " Dao" : ""); color: modelData.affordable === false ? "#5f6675" : "#dce4f2"; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
-                        }
+                        model: window.rebirthStateSafe.perks || []
+                        textRole: "name"; valueRole: "id"; enabledRole: "affordable"
                     }
 
-                    Text { text: "Remember one technique"; color: "#8090aa"; font.pixelSize: 10 }
-                    ComboBox { id: techniqueCombo; Layout.fillWidth: true; model: gameBridge.rebirthState.techniques || []; textRole: "name"; valueRole: "id" }
+                    Text { text: "Remember one technique"; color: "#93a2bb"; font.pixelSize: 10 }
+                    DarkComboBox { id: techniqueCombo; Layout.fillWidth: true; model: window.rebirthStateSafe.techniques || []; textRole: "name"; valueRole: "id" }
 
-                    Text { text: "Carry one legacy item"; color: "#8090aa"; font.pixelSize: 10 }
-                    ComboBox { id: itemCombo; Layout.fillWidth: true; model: gameBridge.rebirthState.items || []; textRole: "name"; valueRole: "name" }
+                    Text { text: "Carry one legacy item"; color: "#93a2bb"; font.pixelSize: 10 }
+                    DarkComboBox { id: itemCombo; Layout.fillWidth: true; model: window.rebirthStateSafe.items || []; textRole: "name"; valueRole: "name" }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 78
+                    radius: 10
+                    color: "#0d1728"
+                    border.color: "#32445f"
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 12; spacing: 3
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: rebirthCard.chosenPerk.name || "No permanent perk selected"; color: "#e4c677"; font.pixelSize: 11; font.bold: true; Layout.fillWidth: true }
+                            Text { text: (rebirthCard.chosenPerk.cost || 0) > 0 ? (rebirthCard.chosenPerk.cost + " Dao") : "No cost"; color: rebirthCard.chosenPerk.affordable === false ? "#d56f7c" : "#65dcb0"; font.pixelSize: 9; font.bold: true }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: rebirthCard.chosenPerk.description || "Dao Points persist between incarnations. A purchased rebirth perk becomes a permanent rule applied to future lives."
+                            color: rebirthCard.chosenPerk.affordable === false ? "#7d6a72" : "#aebbd0"
+                            font.pixelSize: 10; wrapMode: Text.WordWrap
+                        }
+                    }
                 }
 
                 Text {
                     Layout.fillWidth: true
-                    text: "The world will continue for 1–3 years without you. NPCs may age, die, rise, wage wars and remember the previous incarnation."
-                    color: "#7b8aa4"; font.pixelSize: 10; wrapMode: Text.WordWrap
+                    text: "Rebirth does not reset the world. Time passes for 1–3 years while your soul is absent: NPCs can age, die, rise, wage wars and remember the previous incarnation."
+                    color: "#8d9bb3"; font.pixelSize: 10; wrapMode: Text.WordWrap
                 }
 
                 Item { Layout.fillHeight: true }
