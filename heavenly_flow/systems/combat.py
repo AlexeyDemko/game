@@ -34,6 +34,7 @@ class CombatResult(Enum):
     DRAW = "Draw"
     FLED = "Fled"
     INTERRUPTED = "Interrupted"
+    SURRENDERED = "Surrendered"
 
 
 @dataclass
@@ -89,6 +90,11 @@ class Combatant:
     buffs: Dict[str, Tuple[int, int]] = field(default_factory=dict)
     is_defending: bool = False
     flee_attempts: int = 0
+    can_surrender: bool = False
+    surrender_threshold: float = 0.0
+    defeat_threshold: float = 0.0
+    prepared_power: float = 0.0
+    definition_id: str = ""
 
     def get_effective_stat(self, stat_name: str) -> int:
         base_value = int(getattr(self, stat_name))
@@ -138,6 +144,8 @@ class Combatant:
 
     def choose_action(self, opponent: "Combatant") -> Tuple[CombatAction, Optional[object]]:
         hp_ratio = self.current_hp / max(1, self.max_hp)
+        if self.can_surrender and self.surrender_threshold > 0 and hp_ratio <= self.surrender_threshold:
+            return CombatAction.SPECIAL, "surrender"
         # Retreat should be a dramatic last resort, not the default ending of
         # every short duel. One attempt is allowed only near collapse.
         if hp_ratio < COMBAT_FLEE_HP_THRESHOLD and self.flee_attempts < 1:
@@ -161,6 +169,8 @@ class CombatLogEntry:
     target: Optional[str]
     result: str
     damage: int = 0
+    rule_id: str = ""
+    breakdown: Dict = field(default_factory=dict)
 
     def to_dict(self) -> Dict:
         return {
@@ -170,6 +180,8 @@ class CombatLogEntry:
             "target": self.target,
             "result": self.result,
             "damage": self.damage,
+            "ruleId": self.rule_id,
+            "breakdown": dict(self.breakdown),
         }
 
 
@@ -183,6 +195,8 @@ class CombatOutcome:
     items_dropped: List[int] = field(default_factory=list)
     casualties: List[int] = field(default_factory=list)
     escaped: List[int] = field(default_factory=list)
+    surrendered: List[int] = field(default_factory=list)
+    objective: str = "defeat"
 
     def to_dict(self) -> Dict:
         return {
@@ -192,6 +206,8 @@ class CombatOutcome:
             "log": [entry.to_dict() for entry in self.log],
             "casualties": list(self.casualties),
             "escaped": list(self.escaped),
+            "surrendered": list(self.surrendered),
+            "objective": self.objective,
         }
 
 
@@ -238,6 +254,15 @@ class CombatSystem:
         defender: Combatant,
         skill: Optional[CombatSkill] = None,
     ) -> tuple[int, bool]:
+        damage, critical, _breakdown = self.calculate_damage_breakdown(attacker, defender, skill)
+        return damage, critical
+
+    def calculate_damage_breakdown(
+        self,
+        attacker: Combatant,
+        defender: Combatant,
+        skill: Optional[CombatSkill] = None,
+    ) -> tuple[int, bool, dict]:
         attack = attacker.get_effective_stat("attack")
         defense = defender.get_effective_stat("defense")
         if skill:
@@ -254,9 +279,20 @@ class CombatSystem:
             damage *= attacker.critical_damage
         if defender.is_defending:
             damage *= 0.58
-        damage *= 0.90 + self.rng.random() * 0.20
+        variance = 0.90 + self.rng.random() * 0.20
+        damage *= variance
         damage *= COMBAT_DAMAGE_MULTIPLIER
-        return max(1, int(round(damage))), critical
+        final_damage = max(1, int(round(damage)))
+        return final_damage, critical, {
+            "attack": round(attack, 2),
+            "defense": round(defense, 2),
+            "skillPower": skill.get_effective_power() if skill else 0,
+            "mitigation": round(mitigation, 3),
+            "defending": bool(defender.is_defending),
+            "critical": bool(critical),
+            "variance": round(variance, 3),
+            "finalDamage": final_damage,
+        }
 
     def attempt_flee(self, fleeing: Combatant, pursuer: Combatant) -> bool:
         speed_diff = fleeing.get_effective_stat("speed") - pursuer.get_effective_stat("speed")
@@ -269,6 +305,7 @@ class CombatSystem:
         team1_ids: List[int],
         team2_ids: List[int],
         max_turns: int = COMBAT_MAX_TURNS,
+        objective: str = "defeat",
     ) -> CombatOutcome:
         combatant_map = {combatant.character_id: combatant for combatant in combatants}
         team1 = [combatant_map[cid] for cid in team1_ids if cid in combatant_map]
@@ -276,24 +313,47 @@ class CombatSystem:
         log: List[CombatLogEntry] = []
         casualties: List[int] = []
         escaped: List[int] = []
+        surrendered: List[int] = []
 
         def active(team: List[Combatant]) -> List[Combatant]:
-            return [c for c in team if c.current_hp > 0 and c.character_id not in escaped]
+            return [
+                c for c in team
+                if c.current_hp > 0 and c.character_id not in escaped and c.character_id not in surrendered
+            ]
+
+        def finish_result(winner, turn: int) -> CombatOutcome:
+            if surrendered and not casualties:
+                result = CombatResult.SURRENDERED
+            elif escaped and not casualties:
+                result = CombatResult.FLED
+            else:
+                result = CombatResult.VICTORY if winner in team1_ids else CombatResult.DEFEAT
+            return CombatOutcome(
+                winner, result, turn, log,
+                casualties=casualties,
+                escaped=escaped,
+                surrendered=surrendered,
+                objective=objective,
+            )
 
         for turn in range(1, max_turns + 1):
             team1_alive = active(team1)
             team2_alive = active(team2)
             if not team2_alive:
                 winner = team1_alive[0].character_id if team1_alive else None
-                result = CombatResult.FLED if escaped and not casualties else CombatResult.VICTORY
-                return CombatOutcome(winner, result, turn, log, casualties=casualties, escaped=escaped)
+                return finish_result(winner, turn)
             if not team1_alive:
                 winner = team2_alive[0].character_id if team2_alive else None
-                result = CombatResult.FLED if escaped and not casualties else CombatResult.DEFEAT
-                return CombatOutcome(winner, result, turn, log, casualties=casualties, escaped=escaped)
+                return finish_result(winner, turn)
 
             actors = team1_alive + team2_alive
-            actors.sort(key=lambda c: c.get_effective_stat("speed"), reverse=True)
+            # Equal-speed duels must not be decided by list order. The small
+            # seeded initiative tie-break is replayable and preserves real speed
+            # advantages without giving team one a hidden permanent first move.
+            actors.sort(
+                key=lambda c: (c.get_effective_stat("speed"), self.rng.random()),
+                reverse=True,
+            )
             for actor in actors:
                 if actor.current_hp <= 0 or actor.character_id in escaped:
                     continue
@@ -314,11 +374,19 @@ class CombatSystem:
                     actor.is_defending = True
                     log.append(CombatLogEntry(turn, actor.name, "defends", None, "steadies their stance"))
 
+                elif action == CombatAction.SPECIAL and parameter == "surrender":
+                    surrendered.append(actor.character_id)
+                    log.append(CombatLogEntry(
+                        turn, actor.name, "surrenders", None,
+                        "yields before the next exchange", rule_id="combat.surrender",
+                    ))
+                    continue
+
                 elif action in {CombatAction.ATTACK, CombatAction.SKILL}:
                     skill = parameter if action == CombatAction.SKILL else None
                     if skill and not actor.use_qi(skill.qi_cost):
                         skill = None
-                    damage, critical = self.calculate_damage(actor, target, skill)
+                    damage, critical, breakdown = self.calculate_damage_breakdown(actor, target, skill)
                     actual = target.take_damage(damage)
                     effect_text = ""
                     if skill:
@@ -343,7 +411,23 @@ class CombatSystem:
                     else:
                         action_text = "attacks"
                     result_text = f"deals {actual} damage" + (" — CRITICAL" if critical else "") + effect_text
-                    log.append(CombatLogEntry(turn, actor.name, action_text, target.name, result_text, actual))
+                    breakdown["finalDamage"] = actual
+                    log.append(CombatLogEntry(
+                        turn, actor.name, action_text, target.name, result_text, actual,
+                        rule_id="combat.skill_damage" if skill else "combat.basic_damage",
+                        breakdown=breakdown,
+                    ))
+                    if (
+                        target.current_hp > 0
+                        and target.defeat_threshold > 0
+                        and target.current_hp / max(1, target.max_hp) <= target.defeat_threshold
+                        and target.character_id not in surrendered
+                    ):
+                        surrendered.append(target.character_id)
+                        log.append(CombatLogEntry(
+                            turn, target.name, "yields first blood", None,
+                            "the declared objective has been met", rule_id="combat.first_blood",
+                        ))
                     if target.current_hp <= 0 and target.character_id not in casualties:
                         casualties.append(target.character_id)
                         log.append(CombatLogEntry(turn, target.name, "falls", None, "can no longer continue"))
@@ -364,11 +448,18 @@ class CombatSystem:
             winner = team1_alive[0].character_id if team1_alive else None
         else:
             winner = team2_alive[0].character_id if team2_alive else None
-        return CombatOutcome(winner, CombatResult.DRAW, max_turns, log, casualties=casualties, escaped=escaped)
+        return CombatOutcome(
+            winner, CombatResult.DRAW, max_turns, log,
+            casualties=casualties,
+            escaped=escaped,
+            surrendered=surrendered,
+            objective=objective,
+        )
 
-    def resolve_duel(self, combatant1: Combatant, combatant2: Combatant) -> CombatOutcome:
+    def resolve_duel(self, combatant1: Combatant, combatant2: Combatant, objective: str = "defeat") -> CombatOutcome:
         return self.execute_battle(
             combatants=[combatant1, combatant2],
             team1_ids=[combatant1.character_id],
             team2_ids=[combatant2.character_id],
+            objective=objective,
         )

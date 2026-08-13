@@ -73,14 +73,16 @@ Feature входит в production только если:
 
 Оценка: 4–6 сессий. Зависимость: M1.
 
-- [ ] Monotonic realm power budget and threat forecast.
-- [ ] Ecological persistent enemy tiers; remove player-scaled beasts.
-- [ ] Pending combat incident, pause token and player response.
-- [ ] Objectives beyond death, escape/surrender, witness/law response.
-- [ ] Wounds, ownership transfer, source breakdown and replay link.
-- [ ] Six numerical scenarios and 10k simulation gates.
+- [x] Monotonic realm power budget and threat forecast.
+- [x] Ecological persistent enemy tiers; remove player-scaled beasts.
+- [x] Pending combat incident, pause token and player response.
+- [x] Objectives beyond death, escape/surrender, witness/law response.
+- [x] Wounds, ownership transfer, source breakdown and replay link.
+- [x] Six numerical scenarios and 10k simulation gates.
 
 Готово: no player battle resolves unseen; unexplained realm upset = 0; testers identify top outcome causes.
+
+Статус: выполнено 13 августа 2026. Evidence: `docs/design/baselines/M2_COMBAT_TRUTH.md`, `heavenly_flow/tests/test_m2_combat.py`, `python -m tools.m2_report`.
 
 ### M3 — Cultivation sessions and three real methods
 

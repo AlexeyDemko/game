@@ -428,14 +428,18 @@ class NPC(Character):
                 'label': current_place.name,
             })
             if 'beast_habitat' in current_place.tags:
-                sources.append({
-                    'actor_id': f"wildlife:{current_place.stable_id}",
-                    'current_place_id': current_place.stable_id,
-                    'source_type': 'local_population',
-                    'source_id': f"source:{current_place.stable_id}:wildlife",
-                    'observed_tick': world_state.get('current_tick', 0),
-                    'label': f"wildlife of {current_place.name}",
-                })
+                for population in current_place.enemy_populations:
+                    sources.append({
+                        'actor_id': population['population_id'],
+                        'current_place_id': current_place.stable_id,
+                        'source_type': 'local_population',
+                        'source_id': population['population_id'],
+                        'observed_tick': world_state.get('current_tick', 0),
+                        'source_state_version': population.get('state_version', 0),
+                        'label': f"{population['name']} population in {current_place.name}",
+                        'enemy_definition_id': population['definition_id'],
+                        'enemy_population_id': population['population_id'],
+                    })
 
         event = event_generator.generate_event(
             character_name=self.name,

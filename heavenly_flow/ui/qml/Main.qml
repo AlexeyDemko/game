@@ -22,6 +22,7 @@ ApplicationWindow {
     property var rebirthSummarySafe: (rebirthStateSafe && rebirthStateSafe.summary) ? rebirthStateSafe.summary : ({})
     property var debugStateSafe: gameBridge.debugState || ({})
     property var latestSituationSafe: gameBridge.latestSituation || ({})
+    property var pendingCombatSafe: gameBridge.pendingCombat || ({})
 
     function speedColor(speed) {
         if (speed === "paused") return "#b7485a"
@@ -38,6 +39,9 @@ ApplicationWindow {
             window.toastSuccess = success
             toast.opacity = 1
             toastTimer.restart()
+        }
+        function onBattleAccepted(battleId) {
+            window.currentPage = 4
         }
     }
 
@@ -115,6 +119,19 @@ ApplicationWindow {
                             ToolTip.visible: hovered
                             ToolTip.text: modelData.id === "cultivation" ? "Multiply cultivation practice by ten" : (modelData.id === "immortal" ? "Block every cause of player death" : "Attempt a breakthrough as soon as it becomes available")
                         }
+                    }
+
+                    Button {
+                        implicitWidth: 50; implicitHeight: 34
+                        background: Rectangle {
+                            radius: 7
+                            color: parent.hovered ? "#765527" : "#523f25"
+                            border.color: "#a98243"
+                        }
+                        contentItem: Text { text: "⚔"; color: "#ffe7ae"; font.pixelSize: 15; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: gameBridge.debugForceCombat()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Create a valid local combat incident (danger places only)"
                     }
 
                     Button {
@@ -439,8 +456,16 @@ ApplicationWindow {
         anchors.bottomMargin: 24
         width: Math.min(440, parent.width - 48)
         situation: window.latestSituationSafe
-        visible: !!window.latestSituationSafe.situationId && window.rebirthStateSafe.pending !== true
+        visible: !!window.latestSituationSafe.situationId && !window.pendingCombatSafe.incidentId && window.rebirthStateSafe.pending !== true
         z: 70
         onDismissed: function(situationId) { gameBridge.dismissSituation(situationId) }
+    }
+
+    CombatAlert {
+        anchors.fill: parent
+        incident: window.pendingCombatSafe
+        visible: !!window.pendingCombatSafe.incidentId && window.pendingCombatSafe.status === "pending"
+        z: 90
+        onChoiceSelected: function(choiceId) { gameBridge.respondToCombat(choiceId) }
     }
 }

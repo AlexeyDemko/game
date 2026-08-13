@@ -124,6 +124,7 @@ class Character:
     qi: float = 0.0
     max_qi: float = 100.0
     is_alive: bool = True
+    wounds: List[Dict[str, Any]] = field(default_factory=list)
 
     # Iteration 3 — one incarnation has a real clock and a recorded ending.
     age_hours: int = 0
@@ -203,7 +204,15 @@ class Character:
         """Advance biological age; return True when natural lifespan is exhausted."""
         if not self.is_alive:
             return False
-        self.age_hours += max(0, int(hours))
+        elapsed = max(0, int(hours))
+        self.age_hours += elapsed
+        active_wounds = []
+        for wound in self.wounds:
+            updated = dict(wound)
+            updated["remaining_ticks"] = max(0, int(updated.get("remaining_ticks", 0)) - elapsed)
+            if updated["remaining_ticks"] > 0:
+                active_wounds.append(updated)
+        self.wounds = active_wounds
         while self.age_hours >= GAME_HOURS_PER_YEAR:
             self.age += 1
             self.age_hours -= GAME_HOURS_PER_YEAR
@@ -479,6 +488,7 @@ class Character:
             "qi": self.qi,
             "max_qi": self.max_qi,
             "is_alive": self.is_alive,
+            "wounds": [dict(row) for row in self.wounds],
             "age_hours": self.age_hours,
             "lifespan_bonus_years": self.lifespan_bonus_years,
             "death_cause": self.death_cause,
@@ -514,6 +524,7 @@ class Character:
             qi=data.get("qi", 0.0),
             max_qi=data.get("max_qi", 100.0),
             is_alive=data.get("is_alive", True),
+            wounds=[dict(row) for row in data.get("wounds", [])],
             age_hours=data.get("age_hours", 0),
             lifespan_bonus_years=data.get("lifespan_bonus_years", 0.0),
             death_cause=data.get("death_cause", ""),

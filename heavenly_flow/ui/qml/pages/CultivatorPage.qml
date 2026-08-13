@@ -125,6 +125,7 @@ Item {
                                             ["Years Left", gameBridge.player.yearsRemaining === undefined ? "—" : gameBridge.player.yearsRemaining],
                                             ["HP", (gameBridge.player.hp || 0) + " / " + (gameBridge.player.maxHp || 0)],
                                             ["Qi", (gameBridge.player.qi || 0) + " / " + (gameBridge.player.maxQi || 0)],
+                                            ["Wounds", gameBridge.player.woundSummary || "None"],
                                             ["Dao", gameBridge.player.daoPoints || 0]
                                         ]
                                         delegate: RowLayout {

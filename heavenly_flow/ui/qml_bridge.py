@@ -20,6 +20,7 @@ from systems.items import ItemType
 class GameBridge(QObject):
     stateChanged = Signal()
     toastRequested = Signal(str, bool)
+    battleAccepted = Signal(int)
 
     INVENTORY_CATEGORIES = ["All", "Equipment", "Techniques", "Pills", "Artifacts", "Materials", "Other"]
     FATE_CATEGORIES = ["Tracked", "Living", "Exceptional", "Dead", "Archived", "All"]
@@ -75,6 +76,8 @@ class GameBridge(QObject):
             "tick": int(self.engine.current_tick),
             "speed": self.engine.time_system.speed.value,
             "paused": bool(self.engine.time_system.is_paused),
+            "pauseLocked": bool(self.engine._pause_tokens),
+            "pauseReason": "Pending combat decision" if self.engine.get_pending_combat() else "",
         }
 
     @Property("QVariantMap", notify=stateChanged)
@@ -372,6 +375,13 @@ class GameBridge(QObject):
             "hasShop": "Shop" in place.services or "Pill Pavilion" in place.services,
             "hasQuestBoard": "Quest Board" in place.services,
             "quest": dict(quest) if quest else {},
+            "knownThreats": [{
+                "id": row.get("population_id", ""),
+                "name": row.get("name", "Unknown population"),
+                "tier": f"Realm {row.get('stage', 1)} · level {row.get('sublevel', 1)}",
+                "budget": row.get("budget", 0),
+                "count": row.get("count", 0),
+            } for row in place.enemy_populations],
         }
 
     @Property("QVariantList", notify=stateChanged)
@@ -416,6 +426,8 @@ class GameBridge(QObject):
             "breakthroughChance": round(chance * 100.0, 1), "canBreakthrough": player.cultivation.can_breakthrough(),
             "eyeReady": self.engine.is_heavenly_eye_available(), "eyeStatus": self.engine.heavenly_eye_status(),
             "pity": self.engine.gacha_system.pity_counter, "daoPoints": player.dao_points, "rebirths": player.rebirth_count,
+            "wounds": [dict(row) for row in player.wounds],
+            "woundSummary": " · ".join(row.get("name", "Wound") for row in player.wounds) or "None",
         }
 
     @Property("QVariantMap", notify=stateChanged)
@@ -752,6 +764,7 @@ class GameBridge(QObject):
                 "id": battle["id"], "day": battle["tick"] // 24 + 1, "hour": battle["tick"] % 24,
                 "region": battle["region"], "left": battle["left"]["name"], "right": battle["right"]["name"],
                 "turns": battle["turns"], "result": battle["result"], "important": battle.get("important", False),
+                "place": battle.get("place") or battle["region"], "objective": battle.get("objective", "defeat"),
             })
         return rows
 
@@ -765,7 +778,12 @@ class GameBridge(QObject):
         if not battle:
             return {}
         log = [
-            {"turn": row.get("turn", 0), "actor": row.get("actor", ""), "action": row.get("action", ""), "target": row.get("target") or "", "result": row.get("result", ""), "damage": row.get("damage", 0)}
+            {
+                "turn": row.get("turn", 0), "actor": row.get("actor", ""),
+                "action": row.get("action", ""), "target": row.get("target") or "",
+                "result": row.get("result", ""), "damage": row.get("damage", 0),
+                "ruleId": row.get("ruleId", ""), "breakdown": dict(row.get("breakdown", {}) or {}),
+            }
             for row in battle.get("log", [])
         ]
         return {**battle, "log": log}
@@ -789,6 +807,10 @@ class GameBridge(QObject):
     @Property("QVariantList", notify=stateChanged)
     def situationHistory(self) -> list[dict]:
         return list(reversed(self.engine.get_situation_history()))
+
+    @Property("QVariantMap", notify=stateChanged)
+    def pendingCombat(self) -> dict:
+        return self.engine.get_pending_combat()
 
     @Property("QVariantList", notify=stateChanged)
     def sects(self) -> list[dict]:
@@ -822,8 +844,11 @@ class GameBridge(QObject):
     def setSpeed(self, speed: str) -> None:
         speed_map = {"paused": TimeSpeed.PAUSED, "x1": TimeSpeed.X1, "x2": TimeSpeed.X2, "x4": TimeSpeed.X4, "x8": TimeSpeed.X8}
         if speed in speed_map:
-            self.engine.set_speed(speed_map[speed])
-            self.stateChanged.emit()
+            changed = self.engine.set_speed(speed_map[speed])
+            if not changed:
+                self._notify("Time is held by a pending combat decision.", False)
+            else:
+                self.stateChanged.emit()
 
     @Slot()
     def toggleDebugCultivation(self) -> None:
@@ -843,6 +868,19 @@ class GameBridge(QObject):
     @Slot()
     def debugKillPlayer(self) -> None:
         success, message = self.engine.debug_kill_player()
+        self._notify(message, success)
+
+    @Slot()
+    def debugForceCombat(self) -> None:
+        success, message = self.engine.debug_force_combat_incident()
+        self._notify(message, success)
+
+    @Slot(str)
+    def respondToCombat(self, choice_id: str) -> None:
+        success, message, battle_id = self.engine.respond_to_combat(choice_id)
+        if battle_id is not None:
+            self._selected_battle_id = int(battle_id)
+            self.battleAccepted.emit(int(battle_id))
         self._notify(message, success)
 
     @Slot()

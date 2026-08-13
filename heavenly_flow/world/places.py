@@ -28,6 +28,7 @@ class WorldPlace:
     law_level: int = -1
     security: int = -1
     witness_policy: str = ""
+    enemy_populations: list[dict] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         definition = place_kind_definition(self.kind)
@@ -54,4 +55,5 @@ class WorldPlace:
             "access_realm": self.access_realm, "discovered": self.discovered,
             "tags": list(self.tags), "law_level": self.law_level,
             "security": self.security, "witness_policy": self.witness_policy,
+            "enemy_populations": [dict(row) for row in self.enemy_populations],
         }

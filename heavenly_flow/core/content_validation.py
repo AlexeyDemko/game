@@ -6,6 +6,8 @@ from core.definitions import DefinitionRecord, DefinitionRegistry
 from core.ids import make_definition_id
 from core.situations import PLACE_KIND_DEFINITIONS
 from systems.cultivation_methods import create_starter_methods
+from systems.aftermath import WOUND_DEFINITIONS
+from systems.enemies import ENEMY_ARCHETYPES, ENEMY_MOVES
 from systems.items import ITEMS_DATABASE
 from systems.techniques import create_starter_techniques
 from systems.situation_director import all_situation_specs
@@ -30,6 +32,15 @@ def build_core_definition_registry() -> DefinitionRegistry:
             required_tags=spec.required_all_tags,
             forbidden_tags=spec.forbidden_tags,
         ))
+    for move in ENEMY_MOVES.values():
+        registry.register(DefinitionRecord(move.definition_id))
+    for enemy in ENEMY_ARCHETYPES.values():
+        registry.register(DefinitionRecord(
+            enemy.definition_id,
+            references=enemy.move_ids,
+        ))
+    for wound in WOUND_DEFINITIONS.values():
+        registry.register(DefinitionRecord(wound.definition_id))
     return registry
 
 

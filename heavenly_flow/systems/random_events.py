@@ -14,6 +14,7 @@ from typing import Dict, Optional
 
 from core.ids import new_instance_id
 from core.situations import validate_beast_incident_context
+from systems.enemies import get_enemy_archetype
 from systems.items import ItemRarity, ItemType, ProceduralItemFactory
 
 
@@ -406,11 +407,28 @@ class RandomEventsGenerator:
                     character_name, EventImportance.MINOR, current_tick, common,
                 )
 
-            enemy = random.choice(self.BEASTS)
+            beast_sources = [
+                row for row in common.get("sources", [])
+                if row.get("source_type") in {
+                    "local_population", "beast_tide", "summoning",
+                    "menagerie_escape", "companion",
+                }
+            ]
+            chosen_source = random.choice(beast_sources)
+            enemy_definition_id = chosen_source.get("enemy_definition_id") or (
+                "enemy.red_mist_crane"
+                if chosen_source.get("source_type") in {"beast_tide", "menagerie_escape", "companion"}
+                else "enemy.burrow_guardian"
+            )
+            archetype = get_enemy_archetype(enemy_definition_id)
+            enemy = archetype.name.lower()
             common.update({
                 "target_name": enemy,
+                "target_stable_id": chosen_source.get("actor_id"),
                 "opponent_kind": "beast",
                 "enemy_name": enemy,
+                "enemy_definition_id": archetype.definition_id,
+                "enemy_population_id": chosen_source.get("enemy_population_id") or chosen_source.get("actor_id"),
                 "danger": context.get("danger", 5),
                 "resolution_system": "combat",
                 "cause": context.get("cause") or f"a territorial {enemy} sensed spiritual movement",

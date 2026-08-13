@@ -47,7 +47,10 @@ from core.ids import InstanceIdFactory, new_instance_id, stable_numeric_id, use_
 from core.rng_streams import RngStreamRegistry, new_root_seed
 from core.situations import validate_beast_incident_context
 from systems.combat import CombatSkill, CombatSystem
+from systems.aftermath import apply_combat_wound, outcome_cause_breakdown, resolve_law_response
+from systems.combat_incidents import CombatChoice, CombatIncident, CombatIncidentStatus
 from systems.cultivation import CultivationSystem
+from systems.enemies import ENEMY_MOVES, get_enemy_archetype
 from systems.event_chains import EventChainSystem
 from systems.items import (
     GachaSystem,
@@ -60,6 +63,13 @@ from systems.items import (
 from systems.random_events import EventType, GameEvent, RandomEventsGenerator
 from systems.relationships import RelationshipManager
 from systems.situation_director import SituationDirector
+from systems.power_budget import (
+    character_condition_factor,
+    character_power_profile,
+    cultivation_stat_budget,
+    prepared_power_profile,
+    threat_forecast,
+)
 from systems.techniques import ProceduralTechniqueFactory, Technique, create_starter_techniques
 from systems.cultivation_methods import random_starter_method
 
@@ -120,6 +130,10 @@ class GameEngine:
         self._place_quests: list[dict] = []
         self._completed_quest_ids: set[str] = set()
         self._place_state_versions: dict[str, int] = {}
+        self._pending_combat: Optional[CombatIncident] = None
+        self._combat_incident_history: list[CombatIncident] = []
+        self._pause_tokens: dict[str, str] = {}
+        self._law_records: list[dict] = []
 
         # Developer-only simulation controls. They intentionally live in the
         # engine so every death/progression path observes the same state.
@@ -158,6 +172,10 @@ class GameEngine:
             self.event_chain_system = EventChainSystem(self.random_events)
             self.situation_director = SituationDirector(self.rng_streams.stream("director.schedule"))
             self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
+            self._pending_combat = None
+            self._combat_incident_history = []
+            self._pause_tokens = {}
+            self._law_records = []
 
             # Tests and tooling can use ":memory:" without touching a player's
             # local world. The desktop application keeps the normal default.
@@ -414,6 +432,10 @@ class GameEngine:
             "qi_density": 5,
             "danger": 5,
             "nearby_npcs": [],
+            # Provenance observations below are stamped with this tick. Without
+            # the matching candidate time, every source becomes "from the
+            # future" after tick zero and natural beast incidents disappear.
+            "current_tick": self.current_tick,
         }
         if self.world and self.world.regions and self.player:
             for region in self.world.regions:
@@ -477,15 +499,20 @@ class GameEngine:
                     "label": place.name,
                 }]
                 if "beast_habitat" in place.tags:
-                    sources.append({
-                        "actor_id": f"wildlife:{place.stable_id}",
-                        "current_place_id": place.stable_id,
-                        "source_type": "local_population",
-                        "source_id": f"source:{place.stable_id}:wildlife",
-                        "observed_tick": self.current_tick,
-                        "source_state_version": self._place_state_versions.get(place.stable_id, 0),
-                        "label": f"wildlife of {place.name}",
-                    })
+                    populations = list(getattr(place, "enemy_populations", []) or [])
+                    for population in populations:
+                        sources.append({
+                            "actor_id": population["population_id"],
+                            "current_place_id": place.stable_id,
+                            "source_type": "local_population",
+                            "source_id": population["population_id"],
+                            "observed_tick": self.current_tick,
+                            "source_state_version": population.get("state_version", 0),
+                            "label": f"{population['name']} population in {place.name}",
+                            "enemy_definition_id": population["definition_id"],
+                            "enemy_population_id": population["population_id"],
+                            "population_count": population.get("count", 1),
+                        })
                 for row in nearby:
                     sources.append({
                         "actor_id": row["stable_id"],
@@ -677,6 +704,8 @@ class GameEngine:
     def _process_simulation(self, tick: int) -> None:
         from core.config import LAYER_INTERVALS
 
+        if self._pending_combat is not None:
+            return
         self._tick_lifecycle(tick)
         self._advance_player_travel(tick)
         if self._rebirth_pending is not None:
@@ -725,6 +754,8 @@ class GameEngine:
             )
             if event:
                 self._publish_procedural_event(event, allow_chain_start=True)
+            if self._pending_combat is not None:
+                return
             self._announce_breakthrough_if_ready()
 
         if self.world and tick % LAYER_INTERVALS["personal"] == 0:
@@ -809,10 +840,31 @@ class GameEngine:
     # Procedural events and relationships
     # ------------------------------------------------------------------
     def _publish_procedural_event(self, event: GameEvent, allow_chain_start: bool) -> bool:
-        situation, accepted = self.situation_director.consider_event(event, self.current_tick)
+        situation, accepted = self.situation_director.consider_event(
+            event,
+            self.current_tick,
+            bypass_repetition_decay=bool(event.data.get("debug_forced")),
+        )
         if not accepted:
             return False
+        if event.data.get("resolution_system") == "combat":
+            incident = self._create_pending_combat(event, situation, allow_chain_start)
+            if not incident:
+                situation.presentation_state = "archived"
+                return False
+            self._pending_combat = incident
+            self._combat_incident_history.append(incident)
+            self._combat_incident_history = self._combat_incident_history[-40:]
+            self._acquire_pause_token(incident.pause_token, incident.previous_speed)
+            event.data["pending_combat_id"] = incident.incident_id
+            event.data["combat_notified_before_resolution"] = True
+            return True
+
         self._apply_procedural_event_effects(event)
+        self._finalize_procedural_event(event, situation, allow_chain_start)
+        return True
+
+    def _finalize_procedural_event(self, event: GameEvent, situation, allow_chain_start: bool) -> None:
         if allow_chain_start:
             self.event_chain_system.maybe_start_chain(event, self.current_tick)
 
@@ -834,7 +886,143 @@ class GameEngine:
         self.situation_director.resolve_event(situation, event)
         prefix = event.to_log_string().replace(f"[Tick {event.timestamp}] ", "")
         self.add_event(event.event_type.value, prefix, event.to_dict())
-        return True
+
+    def _acquire_pause_token(self, token: str, previous_speed: str) -> None:
+        self._pause_tokens[str(token)] = str(previous_speed)
+        self.time_system.pause()
+
+    def _release_pause_token(self, token: str) -> None:
+        previous_speed = self._pause_tokens.pop(str(token), TimeSpeed.PAUSED.value)
+        if self._pause_tokens:
+            self.time_system.pause()
+            return
+        try:
+            resume_speed = TimeSpeed(previous_speed)
+        except ValueError:
+            resume_speed = TimeSpeed.X1
+        if resume_speed == TimeSpeed.PAUSED:
+            self.time_system.pause()
+        else:
+            self.time_system.resume(resume_speed)
+
+    def _create_pending_combat(self, event: GameEvent, situation, allow_chain_start: bool) -> Optional[CombatIncident]:
+        if self._pending_combat is not None or not self.player or not self.current_place:
+            return None
+        data = event.data
+        place = self.current_place
+        target_npc = None
+        if data.get("opponent_kind") == "cultivator" and data.get("target_id") is not None:
+            target_npc = self.get_npc_by_id(int(data["target_id"]))
+            if (
+                not target_npc
+                or not target_npc.is_alive
+                or target_npc.current_place_id != self.player.current_place_id
+            ):
+                return None
+
+        player_profile = character_power_profile(self.player)
+        if target_npc:
+            enemy_profile = character_power_profile(target_npc)
+            opponent_name = target_npc.name
+            opponent_kind = "cultivator"
+            definition_id = target_npc.stable_id
+            population_id = ""
+            confidence = 0.82 if target_npc.id in self._known_npc_ids else 0.58
+        else:
+            definition_id = str(data.get("enemy_definition_id") or "enemy.injured_marsh_wolf")
+            population_id = str(data.get("enemy_population_id") or data.get("target_stable_id") or "")
+            archetype = get_enemy_archetype(definition_id)
+            enemy_profile = archetype.profile
+            opponent_name = archetype.name
+            opponent_kind = archetype.kind
+            confidence = 0.76
+
+        surprise = bool(data.get("surprise", False))
+        if surprise:
+            enemy_profile = prepared_power_profile(
+                target_npc.cultivation.stage if target_npc else get_enemy_archetype(definition_id).stage,
+                target_npc.cultivation.sublevel if target_npc else get_enemy_archetype(definition_id).sublevel,
+                foundation_factor=enemy_profile.foundation_factor,
+                condition_factor=enemy_profile.condition_factor,
+                setup_factor=1.18,
+                exceptional_rules=("prepared_ambush",),
+            )
+        forecast = threat_forecast(
+            player_profile,
+            enemy_profile,
+            information_confidence=confidence,
+            context_factors=("surprise",) if surprise else (),
+        )
+
+        if target_npc and place.law_level >= 5:
+            objective = "first_blood"
+        elif target_npc:
+            objective = "settle_claim"
+        else:
+            objective = get_enemy_archetype(definition_id).objective
+
+        escape_chance = max(0.12, min(
+            0.88,
+            0.52 + (player_profile.prepared_budget - enemy_profile.prepared_budget)
+            / max(200.0, enemy_profile.prepared_budget * 2.5) - (0.16 if surprise else 0.0),
+        ))
+        can_negotiate = bool(target_npc)
+        can_call_aid = bool(place.security >= 5 and situation.place.witness_ids)
+        choices = (
+            CombatChoice("engage", "Engage", "Accept the objective and enter combat."),
+            CombatChoice(
+                "withdraw", "Withdraw", f"Attempt to leave before combat ({round(escape_chance * 100)}% known chance).",
+            ),
+            CombatChoice(
+                "negotiate", "Negotiate", "Use law, relationship and the disputed claim to avoid bloodshed.",
+                eligible=can_negotiate,
+                reason="Beasts do not share a language or claim structure." if not can_negotiate else "",
+            ),
+            CombatChoice(
+                "call_aid", "Call aid", "Invoke present witnesses or local authority.",
+                eligible=can_call_aid,
+                reason="No eligible authority or known ally is present." if not can_call_aid else "",
+            ),
+        )
+        incident_id = new_instance_id("incident")
+        previous_speed = self.time_system.speed.value
+        data["allow_chain_start_after_resolution"] = bool(allow_chain_start)
+        data["combat_objective"] = objective
+        data["threat_forecast"] = forecast
+        return CombatIncident(
+            incident_id=incident_id,
+            situation_id=situation.situation_id,
+            title=event.title,
+            cause=str(data.get("cause") or "an eligible conflict source intersected the player"),
+            objective=objective,
+            place_id=place.stable_id,
+            place_name=place.name,
+            law_level=place.law_level,
+            security=place.security,
+            witness_ids=tuple(situation.place.witness_ids),
+            source_ids=tuple(situation.source_ids),
+            opponent_name=opponent_name,
+            opponent_kind=opponent_kind,
+            opponent_definition_id=definition_id,
+            opponent_population_id=population_id,
+            target_npc_id=target_npc.id if target_npc else None,
+            threat=forecast,
+            escape_chance=escape_chance,
+            choices=choices,
+            created_tick=self.current_tick,
+            deadline_tick=self.current_tick + 12,
+            pause_token=f"combat:{incident_id}",
+            previous_speed=previous_speed,
+            surprise=surprise,
+            event=event,
+            situation_record=situation,
+        )
+
+    def get_pending_combat(self) -> dict:
+        return self._pending_combat.to_projection() if self._pending_combat else {}
+
+    def get_combat_incident_history(self, limit: int = 40) -> list[dict]:
+        return [row.to_projection() for row in self._combat_incident_history[-max(1, int(limit)):]]
 
     def get_latest_situation(self) -> dict:
         record = self.situation_director.latest_visible(important_only=True)
@@ -852,8 +1040,7 @@ class GameEngine:
         data = event.data
 
         if data.get("resolution_system") == "combat":
-            self._resolve_player_combat_event(event)
-            return
+            raise RuntimeError("Player combat must pass through a pending CombatIncident")
 
         progress_delta = float(data.get("progress_delta", 0.0) or 0.0)
         if progress_delta:
@@ -920,6 +1107,9 @@ class GameEngine:
 
     def _combatant_for_character(self, character):
         combat_stats = character.get_base_combat_stats()
+        condition = character_condition_factor(character)
+        for stat_name in ("attack", "defense", "speed"):
+            combat_stats[stat_name] *= condition
         # Player has equipment-aware sheet stats; NPCs intentionally use the
         # shared Character combat API and do not implement Player's UI helper.
         body = float(character.get_body_stat())
@@ -944,38 +1134,53 @@ class GameEngine:
         combatant.current_hp = max(1, int(round(combat_max_hp * world_hp_ratio))) if character.is_alive else 0
         combatant.max_qi = max(1, int(round(character.max_qi)))
         combatant.current_qi = max(0, int(round(character.qi)))
+        combatant.can_surrender = True
+        combatant.surrender_threshold = 0.14
+        combatant.prepared_power = character_power_profile(character).prepared_budget
+        combatant.definition_id = getattr(character, "stable_id", "")
         return combatant
 
-    def _beast_combatant(self, stage: int, danger: int, name: str):
-        stage = max(1, stage + random.choice([-1, 0, 0, 0, 1]))
-        danger = max(1, int(danger))
-        scale = 0.78 + danger * 0.055
-        beast_id = -(100_000 + self.current_tick + random.randint(1, 999))
-        skill = CombatSkill(
-            id=abs(beast_id),
-            name=random.choice(["Savage Pounce", "Venom Breath", "Spirit Rend", "Bone-Crushing Charge"]),
-            description="An instinctive spirit-beast attack.",
-            base_power=int((13 + stage * 5 + danger) * scale),
-            qi_cost=7,
-            cooldown=3,
-            mastery=min(80, 25 + danger * 4),
+    def _beast_combatant(self, definition_id: str, population_id: str = ""):
+        archetype = get_enemy_archetype(definition_id)
+        profile = archetype.profile
+        stats = cultivation_stat_budget(
+            archetype.stage, archetype.sublevel, 50, 50, archetype.path,
         )
-        return self.combat_system.create_combatant(
+        scale = archetype.foundation_factor * archetype.condition_factor
+        beast_key = population_id or archetype.definition_id
+        beast_id = -max(2, abs(stable_numeric_id(beast_key)))
+        skills = []
+        for move_id in archetype.move_ids:
+            move = ENEMY_MOVES[move_id]
+            skills.append(CombatSkill(
+                id=stable_numeric_id(move.definition_id),
+                name=move.name,
+                description=move.description,
+                base_power=max(1, round(move.base_power * archetype.move_power_factor)),
+                qi_cost=move.qi_cost,
+                cooldown=move.cooldown,
+                mastery=45,
+            ))
+        combatant = self.combat_system.create_combatant(
             character_id=beast_id,
-            name=name.title(),
-            cultivation_stage=stage,
-            cultivation_path="Body",
+            name=archetype.name,
+            cultivation_stage=archetype.stage,
+            cultivation_path=archetype.path,
             base_stats={
-                "hp": (70 + stage * 18 + danger * 5) * scale * COMBAT_BEAST_HP_MULTIPLIER,
-                "qi": 45 + stage * 10,
-                "attack": (12 + stage * 6 + danger * 1.2) * scale,
-                "defense": (8 + stage * 5 + danger) * scale,
-                "speed": 10 + stage * 2 + danger * 0.6,
-                "crit_chance": 0.06 + danger * 0.007,
+                "hp": (100 + profile.realm_budget * 0.35) * scale * archetype.combat_hp_factor,
+                "qi": 42 + archetype.stage * 18 + archetype.sublevel * 3,
+                "attack": stats["attack"] * scale,
+                "defense": stats["defense"] * scale,
+                "speed": stats["speed"] * scale,
+                "crit_chance": 0.08 + archetype.stage * 0.012,
                 "crit_damage": 1.65,
             },
-            skills=[skill],
+            skills=skills,
         )
+        combatant.can_surrender = False
+        combatant.prepared_power = profile.prepared_budget
+        combatant.definition_id = archetype.definition_id
+        return combatant
 
     def _sync_character_from_combat(self, character, combatant, defeated_nonlethal: bool = False) -> None:
         if not character.is_alive:
@@ -1011,9 +1216,20 @@ class GameEngine:
             "speed": combatant.speed,
             "skills": [skill.name for skill in combatant.skills],
             "kind": "beast" if combatant.character_id < -1 else "cultivator",
+            "preparedPower": round(combatant.prepared_power, 1),
+            "definitionId": combatant.definition_id,
         }
 
-    def _record_battle(self, source: str, left, right, outcome, region_id: int, important: bool = False) -> dict:
+    def _record_battle(
+        self,
+        source: str,
+        left,
+        right,
+        outcome,
+        region_id: int,
+        important: bool = False,
+        incident: Optional[CombatIncident] = None,
+    ) -> dict:
         self._battle_sequence += 1
         record = {
             "id": self._battle_sequence,
@@ -1029,9 +1245,22 @@ class GameEngine:
             "turns": outcome.turns,
             "log": [row.to_dict() for row in outcome.log],
             "casualties": list(outcome.casualties),
+            "escaped": list(outcome.escaped),
+            "surrendered": list(outcome.surrendered),
+            "objective": incident.objective if incident else getattr(outcome, "objective", "defeat"),
             "important": bool(important),
             "involves_player": left.character_id == self.PLAYER_ID or right.character_id == self.PLAYER_ID,
+            "incident_id": incident.incident_id if incident else "",
+            "situation_id": incident.situation_id if incident else "",
+            "place_id": incident.place_id if incident else "",
+            "place": incident.place_name if incident else self.get_region_name(region_id),
+            "cause": incident.cause if incident else source,
+            "source_ids": list(incident.source_ids) if incident else [],
+            "player_response": incident.response if incident else "",
+            "threat": dict(incident.threat) if incident else {},
+            "aftermath": {},
         }
+        record["replay_link"] = f"battle:{record['stable_id']}"
         self._battle_records.append(record)
         self._battle_records = self._battle_records[-BATTLE_HISTORY_LIMIT:]
         if record["involves_player"]:
@@ -1078,147 +1307,357 @@ class GameEngine:
             return None
         return removed
 
-    def _resolve_player_combat_event(self, event: GameEvent) -> None:
-        data = event.data
-        player_combatant = self._combatant_for_character(self.player)
-        target_npc = None
+    def respond_to_combat(self, choice_id: str) -> tuple[bool, str, Optional[int]]:
+        incident = self._pending_combat
+        if not incident or incident.status != CombatIncidentStatus.PENDING:
+            return False, "No combat incident is waiting for a response.", None
+        choice = next((row for row in incident.choices if row.choice_id == str(choice_id)), None)
+        if not choice:
+            return False, "Unknown combat response.", None
+        if not choice.eligible:
+            return False, choice.reason or "That response is not eligible here.", None
 
-        if data.get("opponent_kind") == "cultivator" and data.get("target_id") is not None:
-            target_npc = self.get_npc_by_id(int(data["target_id"]))
-        if target_npc and target_npc.is_alive and target_npc.region_id == self.player.region_id:
+        incident.response = choice.choice_id
+        decision_rng = self.rng_streams.stream("combat.decision")
+        with self.domain_scope("command.combat_response"):
+            if choice.choice_id == "withdraw":
+                if decision_rng.random() < incident.escape_chance:
+                    return self._complete_combat_without_battle(
+                        incident,
+                        f"You withdrew from {incident.opponent_name} before the conflict closed around you.",
+                        "withdrawal_succeeded",
+                    )
+                incident.surprise = True
+                incident.response = "failed_withdrawal"
+            elif choice.choice_id == "negotiate":
+                target = self.get_npc_by_id(incident.target_npc_id) if incident.target_npc_id else None
+                relationship = self.relationship_manager.get_relationship(self.PLAYER_ID, target.id) if target else None
+                chance = 0.32 + incident.law_level * 0.035 + ((relationship.value if relationship else 0) / 300.0)
+                if decision_rng.random() < max(0.10, min(0.82, chance)):
+                    if target:
+                        self.relationship_manager.modify_relationship(self.PLAYER_ID, target.id, "negotiated_conflict", 4)
+                    return self._complete_combat_without_battle(
+                        incident,
+                        f"The claim was settled with {incident.opponent_name} before techniques were released.",
+                        "negotiated_resolution",
+                    )
+                incident.surprise = True
+                incident.response = "failed_negotiation"
+            elif choice.choice_id == "call_aid":
+                law = resolve_law_response(
+                    incident.law_level, incident.security, incident.witness_ids,
+                    incident.objective, choice.choice_id, False, False,
+                )
+                law["intervention"] = "local authority separated the participants"
+                law["stateChanged"] = True
+                self._law_records.append({"tick": self.current_tick, "incidentId": incident.incident_id, **law})
+                incident.event.data["law_outcome"] = law
+                return self._complete_combat_without_battle(
+                    incident,
+                    f"Local authority answered the call and contained {incident.opponent_name}.",
+                    "authority_intervention",
+                )
+
+            incident.status = CombatIncidentStatus.ACCEPTED
+            battle_id = self._resolve_pending_combat(incident)
+            return True, incident.result_summary, battle_id
+
+    def _complete_combat_without_battle(
+        self,
+        incident: CombatIncident,
+        summary: str,
+        consequence: str,
+    ) -> tuple[bool, str, Optional[int]]:
+        incident.status = CombatIncidentStatus.AVOIDED
+        incident.result_summary = summary
+        event = incident.event
+        event.description = summary
+        event.data["combat_resolution"] = incident.status.value
+        event.data["player_response"] = incident.response
+        event.data["battle_id"] = None
+        event.data["consequences"] = list(event.data.get("consequences") or []) + [consequence]
+        self._finalize_procedural_event(
+            event,
+            incident.situation_record,
+            bool(event.data.get("allow_chain_start_after_resolution")),
+        )
+        self._pending_combat = None
+        self._release_pause_token(incident.pause_token)
+        return True, summary, None
+
+    def _resolve_pending_combat(self, incident: CombatIncident) -> int:
+        event = incident.event
+        data = event.data
+        target_npc = self.get_npc_by_id(incident.target_npc_id) if incident.target_npc_id else None
+        player_combatant = self._combatant_for_character(self.player)
+        if target_npc and target_npc.is_alive and target_npc.current_place_id == self.player.current_place_id:
             opponent = self._combatant_for_character(target_npc)
-            opponent_name = target_npc.name
         else:
             target_npc = None
-            opponent_name = data.get("enemy_name") or data.get("target_name") or "spirit beast"
             opponent = self._beast_combatant(
-                self.player.cultivation.stage,
-                int(data.get("danger", 5) or 5),
-                opponent_name,
+                incident.opponent_definition_id,
+                incident.opponent_population_id,
             )
-            data["opponent_kind"] = "beast"
 
-        outcome = self.combat_system.resolve_duel(player_combatant, opponent)
-        battle_record = self._record_battle(
-            "player_event", player_combatant, opponent, outcome, self.player.region_id, important=True
+        if incident.response in {"failed_withdrawal", "failed_negotiation"}:
+            player_combatant.add_buff(
+                "defense exposed opening",
+                -max(1, round(player_combatant.defense * 0.40)),
+                7,
+            )
+            player_combatant.add_buff(
+                "speed surprised opening",
+                -max(1, round(player_combatant.speed * 0.40)),
+                7,
+            )
+        if incident.objective == "first_blood":
+            player_combatant.defeat_threshold = 0.55
+            opponent.defeat_threshold = 0.55
+
+        player_start_hp = player_combatant.current_hp
+        opponent_start_hp = opponent.current_hp
+        outcome = self.combat_system.resolve_duel(
+            player_combatant,
+            opponent,
+            objective=incident.objective,
         )
+        battle_record = self._record_battle(
+            "player_incident",
+            player_combatant,
+            opponent,
+            outcome,
+            self.player.region_id,
+            important=True,
+            incident=incident,
+        )
+        incident.battle_id = battle_record["id"]
         data["battle_id"] = battle_record["id"]
+        data["replay_link"] = battle_record["replay_link"]
+        data["combat"] = outcome.to_dict()
+        data["player_response"] = incident.response
         self.player.record_life_stat("battles")
         player_won = outcome.winner == self.PLAYER_ID
         if player_won:
             self.player.record_life_stat("victories")
-        data["combat"] = outcome.to_dict()
-        data["victory"] = player_won
-        data["target_name"] = opponent_name
+
+        player_defeated = (
+            self.PLAYER_ID in outcome.casualties
+            or self.PLAYER_ID in outcome.surrendered
+            or self.PLAYER_ID in outcome.escaped
+        )
+        opponent_defeated = (
+            opponent.character_id in outcome.casualties
+            or opponent.character_id in outcome.surrendered
+            or opponent.character_id in outcome.escaped
+        )
+        player_casualty = self.PLAYER_ID in outcome.casualties
+        opponent_casualty = opponent.character_id in outcome.casualties
+        aftermath_rng = self.rng_streams.stream("combat.aftermath")
+        lethal_objective = incident.objective != "first_blood"
+        player_lethality = (
+            PLAYER_COMBAT_LETHALITY_CHANCE if target_npc
+            else PLAYER_BEAST_LETHALITY_CHANCE
+        )
+        player_death_pending = bool(
+            player_casualty
+            and lethal_objective
+            and not self.debug_immortal
+            and getattr(self.player, "death_escape_charges", 0) <= 0
+            and aftermath_rng.random() < player_lethality
+        )
+        target_died = False
+        if (
+            target_npc
+            and opponent_casualty
+            and lethal_objective
+            and aftermath_rng.random() < PLAYER_COMBAT_LETHALITY_CHANCE
+        ):
+            target_died = self._try_npc_death(
+                target_npc,
+                f"killed by {self.player.name} in combat",
+                killer=self.player,
+            )
+            if target_died:
+                self.player.record_life_stat("cultivator_kills")
+
+        self._sync_character_from_combat(
+            self.player,
+            player_combatant,
+            defeated_nonlethal=player_defeated,
+        )
+        if target_npc:
+            self._sync_character_from_combat(
+                target_npc,
+                opponent,
+                defeated_nonlethal=opponent_defeated,
+            )
+
         consequences = list(data.get("consequences") or [])
         consequences.append("victory" if player_won else "defeat")
-        data["consequences"] = consequences
-        mastery_gains = self._practice_combat_techniques(self.player, outcome.turns)
-        if mastery_gains:
-            data["technique_mastery_up"] = mastery_gains
+        if player_death_pending:
+            consequences.append("player_death")
+        if target_died:
+            consequences.append("target_death")
+        ownership_transfers = []
+        wounds = []
+        player_damage_ratio = max(0.0, (player_start_hp - player_combatant.current_hp) / max(1, player_combatant.max_hp))
+        opponent_damage_ratio = max(0.0, (opponent_start_hp - opponent.current_hp) / max(1, opponent.max_hp))
+        if player_damage_ratio >= 0.20 and not player_death_pending:
+            wound = apply_combat_wound(
+                self.player,
+                aftermath_rng,
+                battle_record["stable_id"],
+                self.current_tick,
+                severity="severe" if player_defeated else "moderate",
+                preferred_tags=("qi",) if opponent.cultivation_path == "Soul" else ("body",),
+            )
+            wounds.append({"ownerId": self.player.stable_id, **wound})
+            consequences.append("persistent_wound")
+        if target_npc and opponent_damage_ratio >= 0.20 and not target_died:
+            wound = apply_combat_wound(
+                target_npc,
+                aftermath_rng,
+                battle_record["stable_id"],
+                self.current_tick,
+                severity="severe" if opponent_defeated else "moderate",
+                preferred_tags=("body",),
+            )
+            wounds.append({"ownerId": target_npc.stable_id, **wound})
 
         if target_npc:
             self._known_npc_ids.add(target_npc.id)
             rel = self.relationship_manager.modify_relationship(
-                self.PLAYER_ID, target_npc.id, "violent_conflict", -18
+                self.PLAYER_ID,
+                target_npc.id,
+                "supervised_duel" if incident.objective == "first_blood" else "violent_conflict",
+                -4 if incident.objective == "first_blood" else -14,
             )
             data["relationship_after"] = rel.value
+            if incident.objective == "settle_claim" and (player_defeated or opponent_defeated):
+                loser, winner = (target_npc, self.player) if player_won else (self.player, target_npc)
+                transferred = self._transfer_one_item(loser, winner, f"claim resolved in {battle_record['stable_id']}")
+                if transferred:
+                    transfer = {
+                        "itemId": transferred.item_id,
+                        "itemName": transferred.name,
+                        "from": loser.name,
+                        "to": winner.name,
+                        "reason": "settled combat claim",
+                    }
+                    ownership_transfers.append(transfer)
+                    consequences.append("ownership_transfer")
+            self.add_npc_event(
+                target_npc.id,
+                "combat_result",
+                f"{target_npc.name}'s conflict with {self.player.name} ended: {outcome.result_type.value}.",
+                {"battle_id": battle_record["id"], "objective": incident.objective},
+            )
+        elif player_won:
+            self.player.record_life_stat("beast_kills")
+            place = self.current_place
+            population = next((
+                row for row in getattr(place, "enemy_populations", [])
+                if row.get("population_id") == incident.opponent_population_id
+            ), None)
+            if population:
+                population["count"] = max(0, int(population.get("count", 1)) - 1)
+                population["state_version"] = int(population.get("state_version", 0)) + 1
+                consequences.append("ecology_population_changed")
+            if self.rng_streams.stream("combat.loot").random() < BEAST_LOOT_CHANCE:
+                reward = ProceduralItemFactory.create_random_item(
+                    stage=max(1, get_enemy_archetype(incident.opponent_definition_id).stage),
+                    luck=self.player.luck,
+                    item_type=ItemType.MATERIAL,
+                    source=incident.opponent_definition_id,
+                    preferred_path=self.player.cultivation.path,
+                )
+                reward.record_history(
+                    self.current_tick,
+                    "ownership_transfer",
+                    owner=self.player.name,
+                    detail=f"claimed from {incident.opponent_population_id}",
+                )
+                if self.player.add_item(reward):
+                    data["reward_item"] = reward.to_dict()
+                    ownership_transfers.append({
+                        "itemId": reward.item_id,
+                        "itemName": reward.name,
+                        "from": incident.opponent_population_id,
+                        "to": self.player.name,
+                        "reason": "ecological combat remains",
+                    })
+                    consequences.append("loot_acquired")
 
-            target_defeated = target_npc.id in outcome.casualties
-            player_defeated = self.PLAYER_ID in outcome.casualties
-            if player_won:
-                self._sync_character_from_combat(self.player, player_combatant)
-                if target_defeated and random.random() < CULTIVATOR_LETHALITY_CHANCE:
-                    death_stuck = self._try_npc_death(
-                        target_npc, f"killed by {self.player.name} in combat", killer=self.player
-                    )
-                    if death_stuck:
-                        self.player.record_life_stat("cultivator_kills")
-                        data["target_died"] = True
-                        data["consequences"].append("cultivator_death")
-                        transferred = self._transfer_one_item(target_npc, self.player, f"claimed after defeating {target_npc.name}")
-                        if transferred:
-                            data["transferred_item"] = transferred.to_dict()
-                            data["consequences"].append("item_transfer")
-                        event.description = f"The clash with {target_npc.name} ended decisively. {target_npc.name} died from the wounds."
-                    else:
-                        data["destiny_escape"] = True
-                        data["consequences"].append("destiny_escape")
-                        event.description = f"{target_npc.name} was struck down, but an exceptional destiny refused the ending and carried them away alive."
-                else:
-                    self._sync_character_from_combat(target_npc, opponent, defeated_nonlethal=target_defeated)
-                    event.description = f"After {outcome.turns} exchanges, {target_npc.name} yielded and survived the defeat."
-                    self.add_npc_event(target_npc.id, "combat_loss", f"{target_npc.name} was defeated by {self.player.name} but survived.", {})
-            else:
-                self._sync_character_from_combat(target_npc, opponent)
-                if player_defeated and random.random() < PLAYER_COMBAT_LETHALITY_CHANCE:
-                    died = self._handle_player_death(f"slain by {target_npc.name}", killer=target_npc)
-                    if died:
-                        data["player_died"] = True
-                        data["consequences"].append("player_death")
-                        event.description = f"{target_npc.name} won the duel. This incarnation ended beneath their technique."
-                        self.relationship_manager.modify_relationship(self.PLAYER_ID, target_npc.id, "murder", -35)
-                    else:
-                        data["death_escape"] = True
-                        data["consequences"].append("death_escape")
-                        event.description = f"{target_npc.name} dealt a killing blow, but a Soul Anchor tore this incarnation back from the edge."
-                    return
-                self._sync_character_from_combat(self.player, player_combatant, defeated_nonlethal=True)
-                setback = round(random.uniform(2.0, 6.0), 1)
-                self.player.cultivation.add_progress(-setback)
-                data["near_death"] = True
-                data["progress_setback"] = setback
-                data["consequences"].extend(["near_death", "cultivation_setback"])
-                stolen = None
-                if random.random() < 0.32:
-                    stolen = self._transfer_one_item(self.player, target_npc, f"taken after defeating {self.player.name}")
-                if stolen:
-                    data["transferred_item"] = stolen.to_dict()
-                    data["consequences"].append("item_stolen")
-                event.description = f"{target_npc.name} won the fight. You survived near death and lost {setback}% cultivation progress."
-                self.add_npc_event(target_npc.id, "combat_win", f"{target_npc.name} defeated {self.player.name} in {self.get_region_name(target_npc.region_id)}.", {})
-        else:
-            player_defeated = self.PLAYER_ID in outcome.casualties
-            if player_won:
-                self._sync_character_from_combat(self.player, player_combatant)
-                self.player.record_life_stat("beast_kills")
-                reward = None
-                if random.random() < BEAST_LOOT_CHANCE:
-                    reward = ProceduralItemFactory.create_random_item(
-                        stage=self.player.cultivation.stage,
-                        luck=self.player.luck,
-                        item_type=ItemType.MATERIAL if random.random() < 0.78 else None,
-                        source="beast_combat",
-                        preferred_path=self.player.cultivation.path,
-                    )
-                    reward.record_history(self.current_tick, "acquired", owner=self.player.name, detail=f"spoils from {opponent_name}")
-                    if self.player.add_item(reward):
-                        data["reward_item"] = reward.to_dict()
-                        data["consequences"].append("loot_acquired")
-                    else:
-                        reward = None
-                event.description = f"You defeated the {opponent_name} after {outcome.turns} exchanges."
-                if reward:
-                    event.description += f" The remains yielded {reward.name}."
-            else:
-                if player_defeated and random.random() < PLAYER_BEAST_LETHALITY_CHANCE:
-                    died = self._handle_player_death(f"killed by {opponent_name}", killer=None)
-                    if died:
-                        data["player_died"] = True
-                        data["consequences"].append("player_death")
-                        event.description = f"The {opponent_name} overwhelmed you. This incarnation ended in the wilds."
-                    else:
-                        data["death_escape"] = True
-                        data["consequences"].append("death_escape")
-                        event.description = f"The {opponent_name} should have ended this life, but a Soul Anchor preserved one final breath."
-                    return
-                self._sync_character_from_combat(self.player, player_combatant, defeated_nonlethal=True)
-                setback = round(random.uniform(1.0, 4.0), 1)
-                self.player.cultivation.add_progress(-setback)
-                data["near_death"] = bool(player_defeated)
-                data["progress_setback"] = setback
-                data["consequences"].extend(["forced_retreat", "cultivation_setback"])
-                event.description = f"The {opponent_name} forced you to retreat badly wounded; cultivation slipped by {setback}%."
+        data["player_died"] = player_death_pending
+        data["target_died"] = target_died
+        lethal = bool(player_death_pending or target_died)
+        law = resolve_law_response(
+            incident.law_level,
+            incident.security,
+            incident.witness_ids,
+            incident.objective,
+            incident.response,
+            lethal,
+            player_won,
+        )
+        if law["stateChanged"]:
+            self._law_records.append({"tick": self.current_tick, "incidentId": incident.incident_id, **law})
+        outcome_causes = outcome_cause_breakdown(
+            incident.threat,
+            outcome,
+            incident.response,
+            incident.objective,
+        )
+        aftermath = {
+            "summary": (
+                f"The encounter with {incident.opponent_name} ended the incarnation."
+                if player_death_pending
+                else f"Objective achieved against {incident.opponent_name}."
+                if player_won
+                else f"{incident.opponent_name} controlled the outcome."
+            ),
+            "playerWon": player_won,
+            "objective": incident.objective,
+            "wounds": wounds,
+            "ownershipTransfers": ownership_transfers,
+            "law": law,
+            "topCauses": outcome_causes,
+            "replayLink": battle_record["replay_link"],
+        }
+        battle_record["aftermath"] = aftermath
+        data.update({
+            "victory": player_won,
+            "target_name": incident.opponent_name,
+            "consequences": consequences,
+            "wounds": wounds,
+            "ownership_transfers": ownership_transfers,
+            "law_outcome": law,
+            "outcome_causes": outcome_causes,
+            "aftermath": aftermath,
+        })
+        mastery_gains = self._practice_combat_techniques(self.player, outcome.turns)
+        if mastery_gains:
+            data["technique_mastery_up"] = mastery_gains
+
+        event.description = (
+            f"{incident.objective.replace('_', ' ').title()} ended after {outcome.turns} exchanges: "
+            + (f"you prevailed over {incident.opponent_name}." if player_won else f"{incident.opponent_name} prevailed.")
+        )
+        incident.status = CombatIncidentStatus.RESOLVED
+        incident.result_summary = event.description
+        self._finalize_procedural_event(
+            event,
+            incident.situation_record,
+            bool(data.get("allow_chain_start_after_resolution")),
+        )
+        self._pending_combat = None
+        self._release_pause_token(incident.pause_token)
+        if player_death_pending:
+            self._handle_player_death(
+                f"killed by {incident.opponent_name} in combat",
+                killer=target_npc,
+            )
+        return battle_record["id"]
 
     def _seed_revenge(self, dead_character, killer) -> None:
         if not self.world:
@@ -1330,6 +1769,10 @@ class GameEngine:
         place = attacker_place
         if not place:
             return []
+        populations = list(getattr(place, "enemy_populations", []) or [])
+        if not populations:
+            return []
+        population = random.choice(populations)
         beast_context = {
             "actor_stable_id": attacker.stable_id,
             "place_stable_id": place.stable_id,
@@ -1339,20 +1782,18 @@ class GameEngine:
             "security": place.security,
             "current_tick": self.current_tick,
             "situation_sources": ([{
-                "actor_id": f"wildlife:{place.stable_id}",
+                "actor_id": population["population_id"],
                 "current_place_id": place.stable_id,
                 "source_type": "local_population",
-                "source_id": f"source:{place.stable_id}:wildlife",
+                "source_id": population["population_id"],
                 "observed_tick": self.current_tick,
             }] if "beast_habitat" in place.tags else []),
         }
         if not validate_beast_incident_context(beast_context).allowed:
             return []
 
-        region = next((region for region in self.world.regions if region.id == attacker.region_id), None)
-        danger = region.danger_level if region else 5
-        beast_name = random.choice(["ironhide boar", "moonfang wolf", "ashen serpent", "jade mantis", "mist fox"])
-        beast = self._beast_combatant(attacker.cultivation.stage, danger, beast_name)
+        beast_name = population["name"]
+        beast = self._beast_combatant(population["definition_id"], population["population_id"])
         outcome = self.combat_system.resolve_duel(attacker_c, beast)
         battle_record = self._record_battle(
             "npc_beast", attacker_c, beast, outcome, attacker.region_id,
@@ -1942,10 +2383,13 @@ class GameEngine:
     def pause(self) -> None:
         self.set_speed(TimeSpeed.PAUSED)
 
-    def set_speed(self, speed: TimeSpeed) -> None:
+    def set_speed(self, speed: TimeSpeed) -> bool:
+        if self._pause_tokens and speed != TimeSpeed.PAUSED:
+            return False
         self.time_system.set_speed(speed)
         if self.player:
             self.player.set_time_speed(speed.value)
+        return True
 
     # ------------------------------------------------------------------
     # Developer simulation controls
@@ -1980,6 +2424,35 @@ class GameEngine:
             return False, "This incarnation has already ended."
         died = self._handle_player_death("debug command", killer=None)
         return (True, "Debug death triggered.") if died else (False, "Death could not be triggered.")
+
+    def debug_force_combat_incident(self) -> tuple[bool, str]:
+        if not self.player or not self.current_place:
+            return False, "Player has no current place."
+        if self._pending_combat:
+            return False, "A combat incident is already pending."
+        _, context = self._get_player_region_context()
+        if not validate_beast_incident_context(context).allowed:
+            return False, "No valid hostile ecology exists here. Travel to a danger place first."
+        context = dict(context)
+        context["nearby_npcs"] = []
+        with self.domain_scope("debug.force_combat"):
+            event = self.random_events._build_event(
+                EventType.COMBAT,
+                self.player.name,
+                self.player.cultivation.stage,
+                self.player.talent / 100.0,
+                self.player.luck / 100.0,
+                self.current_tick,
+                context,
+            )
+            if not event:
+                return False, "Could not build a valid combat incident from this place."
+            event.data["debug_forced"] = True
+            accepted = self._publish_procedural_event(event, allow_chain_start=False)
+        return (
+            (True, f"Pending combat created: {event.data.get('target_name', 'unknown threat')}.")
+            if accepted else (False, "The Situation Director rejected the forced candidate.")
+        )
 
     def update(self) -> int:
         if not self._is_initialized:

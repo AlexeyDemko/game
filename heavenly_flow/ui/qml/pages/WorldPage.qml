@@ -371,6 +371,25 @@ Item {
                         Text { text: gameBridge.selectedPlace.services || "None"; color: "#c1ccdc"; font.pixelSize: 9; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                     }
 
+                    SectionTitle { visible: (gameBridge.selectedPlace.knownThreats || []).length > 0; text: "Known Local Threats" }
+                    Repeater {
+                        model: gameBridge.selectedPlace.knownThreats || []
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true; Layout.preferredHeight: 48; radius: 7
+                            color: "#241d29"; border.color: "#694451"
+                            RowLayout {
+                                anchors.fill: parent; anchors.margins: 8; spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 1
+                                    Text { text: modelData.name; color: "#e1bdc4"; font.pixelSize: 9; font.bold: true }
+                                    Text { text: modelData.tier + " · persistent power " + modelData.budget; color: "#947f91"; font.pixelSize: 8 }
+                                }
+                                Text { text: "×" + modelData.count; color: "#d77a84"; font.family: "Consolas"; font.pixelSize: 9 }
+                            }
+                        }
+                    }
+
                     Button {
                         id: travelButton
                         visible: gameBridge.selectedPlace.canTravel === true

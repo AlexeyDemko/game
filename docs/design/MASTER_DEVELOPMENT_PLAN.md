@@ -296,6 +296,7 @@ flowchart TD
 - DoD: 0 background player combats; 100% battles have a valid initiating situation and known aftermath.
 - Риск: слишком частые паузы; importance tiers и queue.
 - Не входит: party combat, arena tournaments.
+- Статус: выполнено 13 августа 2026; evidence — `design/baselines/M2_COMBAT_TRUTH.md`, `heavenly_flow/tests/test_m2_combat.py` и `python -m tools.m2_report`.
 
 ### M3 — Three real cultivation methods (7–11 сессий)
 

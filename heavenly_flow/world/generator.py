@@ -269,6 +269,7 @@ class WorldGenerator:
     def _generate_places(self, regions: list[Region], sects: list[dict]) -> list:
         """Populate a compact map without turning every service into a marker."""
         from world.places import WorldPlace
+        from systems.enemies import create_place_ecology
 
         places = []
         next_id = 1
@@ -314,6 +315,8 @@ class WorldGenerator:
                     danger=region.danger_level, services=["Cultivation", "Discovery"],
                 ))
                 next_id += 1
+        for place in places:
+            place.enemy_populations = create_place_ecology(place, self.rng)
         return places
     
     def _generate_npcs(self, regions: list[Region], sects: list[dict], places: list) -> list:

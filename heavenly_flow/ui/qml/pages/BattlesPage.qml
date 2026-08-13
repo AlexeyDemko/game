@@ -34,6 +34,13 @@ Item {
         return Number(currentEntry.turn || 0)
     }
 
+    function joinLabels(rows, key) {
+        if (!rows) return ""
+        var values = []
+        for (var i = 0; i < rows.length; ++i) values.push(rows[i][key] || "")
+        return values.filter(function(value) { return value.length > 0 }).join(" · ")
+    }
+
     function replay() {
         playbackTurn = 0
         playing = true
@@ -101,10 +108,10 @@ Item {
                             anchors.fill: parent; anchors.margins: 11; spacing: 4
                             Row { width: parent.width; spacing: 8
                                 Text { text: "D" + modelData.day + " H" + modelData.hour; color: "#63d9ae"; font.family: "Consolas"; font.pixelSize: 9 }
-                                Text { text: modelData.region; color: "#6f809e"; font.pixelSize: 9 }
+                                Text { text: modelData.place || modelData.region; color: "#6f809e"; font.pixelSize: 9 }
                             }
                             Text { width: parent.width; text: modelData.left + "  ⚔  " + modelData.right; color: "#e7edf8"; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight }
-                            Text { width: parent.width; text: modelData.turns + " turns  •  " + modelData.result; color: "#9aabc3"; font.pixelSize: 9; elide: Text.ElideRight }
+                            Text { width: parent.width; text: modelData.turns + " turns  •  " + modelData.result + "  •  " + String(modelData.objective || "defeat").replace(/_/g, " "); color: "#9aabc3"; font.pixelSize: 9; elide: Text.ElideRight }
                         }
                         MouseArea {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -145,7 +152,7 @@ Item {
                             color: "#eef3fb"; font.pixelSize: 18; font.weight: Font.DemiBold
                         }
                         Text {
-                            text: root.battle.id ? ((root.battle.region || "Unknown region") + "  •  " + (root.battle.turns || 0) + " turns  •  " + (root.battle.result || "resolved")) : "Your combat history will appear here."
+                            text: root.battle.id ? ((root.battle.place || root.battle.region || "Unknown place") + "  •  " + (root.battle.turns || 0) + " turns  •  " + (root.battle.result || "resolved")) : "Your combat history will appear here."
                             color: "#73839f"; font.pixelSize: 9
                         }
                     }
@@ -164,6 +171,30 @@ Item {
                         background: Rectangle { radius: 8; color: parent.hovered ? "#344766" : "#263852" }
                         contentItem: Text { text: parent.text; color: "#dce5f4"; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: { root.playing = false; root.playbackTurn = 9999 }
+                    }
+                }
+
+                Rectangle {
+                    visible: !!root.battle.id && !!root.battle.incident_id
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 112
+                    radius: 10
+                    color: "#111d31"
+                    border.color: "#354b69"
+
+                    GridLayout {
+                        anchors.fill: parent; anchors.margins: 11
+                        columns: 2; columnSpacing: 14; rowSpacing: 4
+                        Text { text: "INCIDENT"; color: "#7284a1"; font.pixelSize: 8; font.bold: true }
+                        Text { Layout.fillWidth: true; text: (root.battle.objective || "defeat").replace(/_/g, " ") + " · response " + (root.battle.player_response || "engage").replace(/_/g, " "); color: "#d8e2ef"; font.pixelSize: 9; elide: Text.ElideRight }
+                        Text { text: "FORECAST"; color: "#7284a1"; font.pixelSize: 8; font.bold: true }
+                        Text { Layout.fillWidth: true; text: String(root.battle.threat ? root.battle.threat.band : "unknown").toUpperCase() + " · " + (root.battle.threat ? root.battle.threat.winChanceMin : 0) + "–" + (root.battle.threat ? root.battle.threat.winChanceMax : 0) + "%"; color: "#d7b76f"; font.pixelSize: 9 }
+                        Text { text: "WHY IT ENDED"; color: "#7284a1"; font.pixelSize: 8; font.bold: true }
+                        Text { Layout.fillWidth: true; text: root.joinLabels(root.battle.aftermath ? root.battle.aftermath.topCauses : [], "label") || "No breakdown"; color: "#aebdd1"; font.pixelSize: 9; elide: Text.ElideRight }
+                        Text { text: "AFTERMATH"; color: "#7284a1"; font.pixelSize: 8; font.bold: true }
+                        Text { Layout.fillWidth: true; text: (root.joinLabels(root.battle.aftermath ? root.battle.aftermath.wounds : [], "name") || "No lasting wound") + " · " + (root.joinLabels(root.battle.aftermath ? root.battle.aftermath.ownershipTransfers : [], "itemName") || "No ownership transfer"); color: "#8fcbb5"; font.pixelSize: 9; elide: Text.ElideRight }
+                        Text { text: "REPLAY"; color: "#7284a1"; font.pixelSize: 8; font.bold: true }
+                        Text { Layout.fillWidth: true; text: root.battle.replay_link || ""; color: "#718aaa"; font.family: "Consolas"; font.pixelSize: 8; elide: Text.ElideRight }
                     }
                 }
 
@@ -286,7 +317,10 @@ Item {
                             Text { text: "T" + modelData.turn; color: "#5fd6ad"; font.family: "Consolas"; font.pixelSize: 8; Layout.preferredWidth: 26 }
                             Text {
                                 id: actionLine; Layout.fillWidth: true
-                                text: (modelData.actor || "") + "  " + (modelData.action || "acts") + (modelData.target ? " → " + modelData.target : "") + "\n" + (modelData.result || "")
+                                text: (modelData.actor || "") + "  " + (modelData.action || "acts") + (modelData.target ? " → " + modelData.target : "")
+                                      + "\n" + (modelData.result || "")
+                                      + (modelData.ruleId ? ("\n" + modelData.ruleId
+                                          + (modelData.breakdown && modelData.breakdown.finalDamage ? (" · ATK " + modelData.breakdown.attack + " / DEF " + modelData.breakdown.defense + " / mitigation " + Math.round(100 * modelData.breakdown.mitigation) + "%") : "")) : "")
                                 color: String(modelData.action || "").indexOf("uses ") === 0 ? "#d9c7ed" : "#c6d0e0"
                                 font.pixelSize: 9; wrapMode: Text.WordWrap
                             }

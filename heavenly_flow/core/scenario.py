@@ -85,6 +85,10 @@ def engine_state_projection(engine) -> dict[str, Any]:
             for chain_id, chain in engine.event_chain_system.active.items()
         },
         "situation_director": engine.situation_director.snapshot(),
+        "pending_combat": engine.get_pending_combat(),
+        "combat_incidents": engine.get_combat_incident_history(),
+        "law_records": list(engine._law_records),
+        "pause_tokens": dict(engine._pause_tokens),
         "rng": engine.rng_streams.snapshot(include_state=False),
         "id_counters": engine.id_factory.snapshot(),
     })
