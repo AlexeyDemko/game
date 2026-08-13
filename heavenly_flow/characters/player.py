@@ -9,6 +9,7 @@ from core.config import ACTIVE_TECHNIQUE_SLOTS, PLAYER_INVENTORY_SLOTS
 from systems.items import Inventory, Item, ItemType
 from systems.techniques import Technique
 from systems.cultivation_methods import CultivationMethod
+from systems.power_budget import cultivation_stat_budget
 
 from .character import Character, CharacterType
 
@@ -190,20 +191,17 @@ class Player(Character):
     # Transparent derived build stats
     # ------------------------------------------------------------------
     def get_derived_stats(self) -> Dict[str, float]:
-        stage = self.cultivation.stage
-        level = self.cultivation.sublevel
         path = self.cultivation.path
-
-        path_attack = {"Sword": 1.20, "Body": 1.00, "Soul": 1.10}.get(path, 1.0)
-        path_defense = {"Sword": 0.90, "Body": 1.30, "Soul": 0.80}.get(path, 1.0)
-        path_speed = {"Sword": 1.00, "Body": 0.90, "Soul": 1.10}.get(path, 1.0)
-
-        raw_attack = 10.0 + stage * 7.0 + level * 1.5 + self.talent * 0.12
-        raw_defense = 10.0 + stage * 6.0 + level * 1.5 + self.talent * 0.10
-        raw_speed = 10.0 + stage * 2.0 + level * 0.5
-        base_attack = raw_attack * path_attack
-        base_defense = raw_defense * path_defense * (1.0 + self.defense_bonus)
-        base_speed = raw_speed * path_speed
+        budget = cultivation_stat_budget(
+            self.cultivation.stage,
+            self.cultivation.sublevel,
+            self.talent,
+            self.luck,
+            path,
+        )
+        base_attack = budget["attack"]
+        base_defense = budget["defense"] * (1.0 + self.defense_bonus)
+        base_speed = budget["speed"]
 
         technique_mods = self.get_active_technique_combat_modifiers()
         technique_attack = base_attack * technique_mods["attack"]
@@ -228,8 +226,8 @@ class Player(Character):
         defense = base_defense + technique_defense + armor_power
         speed = base_speed + technique_speed
 
-        body = 10.0 + stage * 4.0 + level + self.talent * 0.15
-        soul = 10.0 + stage * 4.0 + level + self.luck * 0.12
+        body = budget["body"]
+        soul = budget["soul"]
         perception = 15.0 + self.talent * 0.35 + self.luck * 0.18 + fortune_resonance * 30.0
         treasure_sense = self.luck + self.treasure_find_bonus * 100.0 + fortune_resonance * 100.0
         cultivation_efficiency = (

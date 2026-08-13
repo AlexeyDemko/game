@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import random
-import uuid
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -13,6 +12,7 @@ from core.config import (
     EVENT_CHAIN_MAX_DELAY_TICKS,
     EVENT_CHAIN_MIN_DELAY_TICKS,
 )
+from core.ids import new_instance_id
 from systems.random_events import EventType, GameEvent, RandomEventsGenerator, get_events_generator
 
 
@@ -47,7 +47,7 @@ class EventChainSystem:
         if random.random() > chance:
             return False
 
-        chain_id = uuid.uuid4().hex[:10]
+        chain_id = new_instance_id("situation")
         event.data["chain_id"] = chain_id
         event.data["chain_depth"] = 0
         self.active[chain_id] = ActiveEventChain(

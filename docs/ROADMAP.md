@@ -45,13 +45,15 @@ Feature входит в production только если:
 
 Оценка: 2–3 сессии. Отдельный PR: да.
 
-- [ ] Stable IDs для definitions/instances.
-- [ ] Named seeded RNG streams и воспроизводимый scenario harness.
-- [ ] Baseline combat/event/economy reports.
-- [ ] Failing → passing invariants: major realm monotonic stats, location/source validation.
-- [ ] Definition validation skeleton.
+- [x] Stable IDs для definitions/instances.
+- [x] Named seeded RNG streams и воспроизводимый scenario harness.
+- [x] Baseline combat/event/economy reports.
+- [x] Failing → passing invariants: major realm monotonic stats, location/source validation.
+- [x] Definition validation skeleton.
 
 Готово: одинаковый seed + commands = одинаковый state hash; domain no longer adds untracked random paths in migrated scope.
+
+Статус: выполнено 13 августа 2026. Evidence: `docs/design/baselines/M0_BASELINE.md`, `heavenly_flow/tests/test_m0_contract.py`, `python -m tools.m0_report`.
 
 ### M1 — Situated Situation Kernel
 

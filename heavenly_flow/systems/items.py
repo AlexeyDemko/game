@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import copy
 import random
-import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, Iterable, List, Optional
+
+from core.ids import make_definition_id, new_instance_id
 
 from core.config import (
     HEAVENLY_EYE_COOLDOWN_MAX_TICKS,
@@ -133,9 +134,14 @@ class Item:
     unique: bool = False
     quantity: int = 1
     stackable: bool = False
-    item_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    definition_id: str = ""
+    item_id: str = field(default_factory=lambda: new_instance_id("item"))
     metadata: Dict = field(default_factory=dict)
     history: List[Dict] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.definition_id:
+            self.definition_id = make_definition_id("item", self.name)
 
     def __str__(self) -> str:
         quantity = f" x{self.quantity}" if self.quantity > 1 else ""
@@ -157,6 +163,7 @@ class Item:
 
     def to_dict(self) -> Dict:
         return {
+            "definition_id": self.definition_id,
             "item_id": self.item_id,
             "name": self.name,
             "type": self.item_type.value,
@@ -194,7 +201,8 @@ class Item:
             ItemType.CURRENCY,
         }
         return cls(
-            item_id=data.get("item_id") or uuid.uuid4().hex[:12],
+            definition_id=data.get("definition_id", ""),
+            item_id=data.get("item_id") or new_instance_id("item"),
             name=data.get("name", "Unknown Item"),
             item_type=item_type,
             rarity=rarity,
@@ -214,6 +222,7 @@ class Item:
 
 ITEMS_DATABASE: Dict[str, Item] = {
     "basic_spirit_stone": Item(
+        definition_id="item.basic_spirit_stone",
         name="Basic Spirit Stone",
         item_type=ItemType.CURRENCY,
         rarity=ItemRarity.COMMON,
@@ -223,6 +232,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
         quantity=10,
     ),
     "qi_breakthrough_pill": Item(
+        definition_id="item.qi_breakthrough_pill",
         name="Qi Breakthrough Pill",
         item_type=ItemType.BREAKTHROUGH_PILL,
         rarity=ItemRarity.UNCOMMON,
@@ -233,6 +243,7 @@ ITEMS_DATABASE: Dict[str, Item] = {
         stackable=True,
     ),
     "basic_cultivation_pill": Item(
+        definition_id="item.basic_cultivation_pill",
         name="Basic Cultivation Pill",
         item_type=ItemType.CULTIVATION_PILL,
         rarity=ItemRarity.COMMON,
@@ -243,16 +254,19 @@ ITEMS_DATABASE: Dict[str, Item] = {
         stackable=True,
     ),
     "five_color_essence": Item(
+        definition_id="item.five_color_essence",
         name="Five-Color Essence", item_type=ItemType.MATERIAL, rarity=ItemRarity.COMMON,
         description="A cheap blend of five elemental residues used to mend incomplete circulation diagrams.",
         effect_description="Required by Five Elements cultivation methods", stackable=True,
     ),
     "moon_dew": Item(
+        definition_id="item.moon_dew",
         name="Moon Dew", item_type=ItemType.MATERIAL, rarity=ItemRarity.COMMON,
         description="Dew gathered before sunrise while a trace of Yin remains in the air.",
         effect_description="Required by Yin–Yang cultivation methods", stackable=True,
     ),
     "refined_iron_sand": Item(
+        definition_id="item.refined_iron_sand",
         name="Refined Iron Sand", item_type=ItemType.MATERIAL, rarity=ItemRarity.COMMON,
         description="Fine iron grains used to abrade and temper a novice cultivator's body.",
         effect_description="Required by Body Tempering cultivation methods", stackable=True,
@@ -680,7 +694,12 @@ class GachaSystem:
 
 def get_item_by_name(name: str) -> Optional[Item]:
     item = ITEMS_DATABASE.get(name)
-    return copy.deepcopy(item) if item else None
+    if not item:
+        return None
+    instance = copy.deepcopy(item)
+    instance.item_id = new_instance_id("item")
+    instance.history = []
+    return instance
 
 
 def create_random_item(

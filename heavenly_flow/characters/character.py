@@ -19,6 +19,8 @@ from core.config import (
     GAME_HOURS_PER_YEAR,
     LIFESPAN_BY_STAGE,
 )
+from core.ids import new_instance_id
+from systems.power_budget import cultivation_stat_budget
 from systems.techniques import Technique
 
 logger = logging.getLogger(__name__)
@@ -103,6 +105,7 @@ class CultivationState:
 @dataclass
 class Character:
     id: Optional[int] = None
+    stable_id: str = field(default_factory=lambda: new_instance_id("actor"))
     name: str = ""
     char_type: CharacterType = CharacterType.NPC
     age: int = 20
@@ -399,25 +402,32 @@ class Character:
         return actual_progress
 
     def get_base_combat_stats(self) -> Dict[str, float]:
-        stage = self.cultivation.stage
-        level = self.cultivation.sublevel
-        path = self.cultivation.path
-        attack = 10.0 + stage * 7.0 + level * 1.5 + self.talent * 0.12
-        defense = 10.0 + stage * 6.0 + level * 1.5 + self.talent * 0.10
-        speed = 10.0 + stage * 2.0 + level * 0.5
-        attack *= {"Sword": 1.20, "Body": 1.00, "Soul": 1.10}.get(path, 1.0)
-        defense *= {"Sword": 0.90, "Body": 1.30, "Soul": 0.80}.get(path, 1.0)
-        speed *= {"Sword": 1.00, "Body": 0.90, "Soul": 1.10}.get(path, 1.0)
+        budget = cultivation_stat_budget(
+            self.cultivation.stage,
+            self.cultivation.sublevel,
+            self.talent,
+            self.luck,
+            self.cultivation.path,
+        )
         technique_mods = self.get_active_technique_combat_modifiers()
         return {
-            "attack": attack * (1.0 + technique_mods["attack"]),
-            "defense": defense * (1.0 + technique_mods["defense"]),
-            "speed": speed * (1.0 + technique_mods["speed"]),
+            "attack": budget["attack"] * (1.0 + technique_mods["attack"]),
+            "defense": budget["defense"] * (1.0 + technique_mods["defense"]),
+            "speed": budget["speed"] * (1.0 + technique_mods["speed"]),
             "hp": self.max_hp,
             "qi": self.max_qi,
             "crit_chance": min(0.32, 0.06 + self.luck / 1000.0),
             "crit_damage": 1.7,
         }
+
+    def get_body_stat(self) -> float:
+        return cultivation_stat_budget(
+            self.cultivation.stage,
+            self.cultivation.sublevel,
+            self.talent,
+            self.luck,
+            self.cultivation.path,
+        )["body"]
 
     def take_damage(self, amount: float) -> float:
         if not self.is_alive:
@@ -449,6 +459,7 @@ class Character:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
+            "stable_id": self.stable_id,
             "name": self.name,
             "char_type": self.char_type.value,
             "age": self.age,
@@ -486,6 +497,7 @@ class Character:
     def from_dict(cls, data: Dict[str, Any]) -> "Character":
         char = cls(
             id=data.get("id"),
+            stable_id=data.get("stable_id") or new_instance_id("actor"),
             name=data.get("name", "Unknown"),
             char_type=CharacterType(data.get("char_type", "npc")),
             age=data.get("age", 20),

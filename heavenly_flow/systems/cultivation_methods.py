@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import random
-import uuid
 from dataclasses import dataclass, field
+
+from core.ids import make_definition_id, new_instance_id
 
 
 @dataclass
@@ -15,12 +16,17 @@ class CultivationMethod:
     flaw: str
     resource_name: str
     resource_per_refinement: int
-    method_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    definition_id: str = ""
+    method_id: str = field(default_factory=lambda: new_instance_id("method"))
     grade: str = "Disgraced"
     level: int = 1
     insight: float = 0.0
     refinements: int = 0
     max_refinements: int = 3
+
+    def __post_init__(self) -> None:
+        if not self.definition_id:
+            self.definition_id = make_definition_id("method", self.archetype, self.name)
 
     @property
     def cultivation_multiplier(self) -> float:
@@ -58,7 +64,8 @@ class CultivationMethod:
 
     def to_dict(self) -> dict:
         return {
-            "method_id": self.method_id, "name": self.name, "archetype": self.archetype,
+            "definition_id": self.definition_id, "method_id": self.method_id,
+            "name": self.name, "archetype": self.archetype,
             "principle": self.principle, "flaw": self.flaw, "resource_name": self.resource_name,
             "resource_per_refinement": self.resource_per_refinement, "grade": self.grade,
             "level": self.level, "insight": self.insight, "refinements": self.refinements,
@@ -73,18 +80,21 @@ class CultivationMethod:
 def create_starter_methods() -> list[CultivationMethod]:
     return [
         CultivationMethod(
+            definition_id="method.five_elements.fragmented",
             name="Fragmented Five Phases Cycle", archetype="Five Elements",
             principle="Turn Wood, Fire, Earth, Metal and Water into one circulating foundation.",
             flaw="Only three of the five circulation diagrams survived; elemental imbalance slows every cycle.",
             resource_name="Five-Color Essence", resource_per_refinement=1,
         ),
         CultivationMethod(
+            definition_id="method.yin_yang.faded_turning",
             name="Faded Yin-Yang Turning Art", archetype="Yin–Yang",
             principle="Alternate still Yin accumulation with explosive Yang circulation.",
             flaw="The dusk transition is missing, causing painful qi turbulence between the two halves.",
             resource_name="Moon Dew", resource_per_refinement=1,
         ),
         CultivationMethod(
+            definition_id="method.precious_body.tarnished",
             name="Tarnished Precious Body Sutra", archetype="Body Tempering",
             principle="Temper skin, marrow and organs until the mortal body becomes a cultivation vessel.",
             flaw="A cheap guard-school copy; its first tempering leaves the body stiff and bruised.",

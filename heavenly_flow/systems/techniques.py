@@ -9,10 +9,10 @@ mastery grows from actual use.
 from __future__ import annotations
 
 import random
-import uuid
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from core.ids import make_definition_id, new_instance_id
 from systems.items import ItemRarity
 
 
@@ -76,7 +76,8 @@ class Technique:
     rarity: ItemRarity
     origin: str
     creator: str = "Unknown"
-    technique_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    definition_id: str = ""
+    technique_id: str = field(default_factory=lambda: new_instance_id("technique"))
     mastery: int = 1
     mastery_xp: float = 0.0
     cultivation_bonus: float = 0.0
@@ -91,6 +92,10 @@ class Technique:
     growth_steps: List[Dict] = field(default_factory=list)
     active: bool = False
     history: List[Dict] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.definition_id:
+            self.definition_id = make_definition_id("technique", self.name)
 
     @property
     def mastery_factor(self) -> float:
@@ -161,6 +166,7 @@ class Technique:
 
     def to_dict(self) -> Dict:
         return {
+            "definition_id": self.definition_id,
             "technique_id": self.technique_id,
             "name": self.name,
             "paths": list(self.paths),
@@ -190,7 +196,8 @@ class Technique:
     def from_dict(cls, data: Dict) -> "Technique":
         move_data = data.get("move")
         return cls(
-            technique_id=data.get("technique_id") or uuid.uuid4().hex[:12],
+            definition_id=data.get("definition_id", ""),
+            technique_id=data.get("technique_id") or new_instance_id("technique"),
             name=data.get("name", "Unknown Technique"),
             paths=list(data.get("paths") or [data.get("path", "Sword")]),
             element=data.get("element", "Qi"),
@@ -346,6 +353,7 @@ def create_starter_techniques() -> List[Technique]:
     """
     return [
         Technique(
+            definition_id="technique.cracked_reed_breathing",
             name="Cracked Reed Breathing",
             paths=["Soul"], element="Wood", concept="Breath", philosophy="Wandering",
             rarity=ItemRarity.COMMON,
@@ -361,6 +369,7 @@ def create_starter_techniques() -> List[Technique]:
             ],
         ),
         Technique(
+            definition_id="technique.crooked_iron_skin_primer",
             name="Crooked Iron Skin Primer",
             paths=["Body"], element="Metal", concept="Body", philosophy="Warrior",
             rarity=ItemRarity.COMMON,
@@ -376,6 +385,7 @@ def create_starter_techniques() -> List[Technique]:
             ],
         ),
         Technique(
+            definition_id="technique.thirteen_blunt_edge_motions",
             name="Thirteen Blunt Edge Motions",
             paths=["Sword"], element="Metal", concept="Sword", philosophy="Wandering",
             rarity=ItemRarity.COMMON,

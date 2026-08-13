@@ -404,9 +404,13 @@ class NPC(Character):
         if random.random() >= 0.18:
             return result
 
-        from systems.random_events import generate_random_event
+        engine = world_state.get("engine")
+        event_generator = getattr(engine, "random_events", None)
+        if event_generator is None:
+            from systems.random_events import get_events_generator
+            event_generator = get_events_generator()
 
-        event = generate_random_event(
+        event = event_generator.generate_event(
             character_name=self.name,
             character_stage=self.cultivation.stage,
             character_talent=self.talent / 100.0,
@@ -414,6 +418,7 @@ class NPC(Character):
             current_tick=world_state.get('current_tick', 0),
             context={
                 'actor_id': self.id,
+                'actor_stable_id': self.stable_id,
                 'path': self.cultivation.path,
                 'region': self.region_id,
                 'region_name': world_state.get('region_names', {}).get(self.region_id, f'Region {self.region_id}'),

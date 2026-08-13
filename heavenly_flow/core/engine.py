@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import random
+from contextlib import contextmanager
 from typing import Optional
 
 from core.config import (
@@ -40,7 +41,11 @@ from core.config import (
     REBIRTH_WORLD_SKIP_MAX_YEARS,
     WORLD_INCIDENT_TTL_TICKS,
 )
+from core.content_validation import validate_core_definitions
 from core.time_system import TimeSpeed, TimeSystem
+from core.ids import InstanceIdFactory, new_instance_id, stable_numeric_id, use_instance_id_factory
+from core.rng_streams import RngStreamRegistry, new_root_seed
+from core.situations import tags_for_place_kind
 from systems.combat import CombatSkill, CombatSystem
 from systems.cultivation import CultivationSystem
 from systems.event_chains import EventChainSystem
@@ -52,11 +57,10 @@ from systems.items import (
     ProceduralItemFactory,
     get_item_by_name,
 )
-from systems.random_events import EventType, GameEvent, generate_random_event
+from systems.random_events import EventType, GameEvent, RandomEventsGenerator
 from systems.relationships import RelationshipManager
 from systems.techniques import ProceduralTechniqueFactory, Technique, create_starter_techniques
 from systems.cultivation_methods import random_starter_method
-from utils.random_gen import RandomGen
 
 logger = logging.getLogger(__name__)
 
@@ -78,12 +82,15 @@ class GameEngine:
     PLAYER_ID = 0
 
     def __init__(self):
+        self.rng_streams = RngStreamRegistry("uninitialized")
+        self.id_factory = InstanceIdFactory("uninitialized")
         self.time_system = TimeSystem()
         self.cultivation_system = CultivationSystem()
         self.gacha_system = GachaSystem()
-        self.event_chain_system = EventChainSystem()
+        self.random_events = RandomEventsGenerator()
+        self.event_chain_system = EventChainSystem(self.random_events)
         self.relationship_manager = RelationshipManager()
-        self.combat_system = CombatSystem(RandomGen())
+        self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
 
         self.database = None
         self.world = None
@@ -119,6 +126,13 @@ class GameEngine:
 
         self.time_system.register_tick_callback(self._on_tick)
 
+    @contextmanager
+    def domain_scope(self, stream_name: str):
+        """Track legacy randomness and instance creation under one deterministic command scope."""
+        with self.rng_streams.legacy_scope(stream_name):
+            with use_instance_id_factory(self.id_factory):
+                yield
+
     # ------------------------------------------------------------------
     # Initialization
     # ------------------------------------------------------------------
@@ -133,21 +147,33 @@ class GameEngine:
             from data.database import Database
             from world.generator import WorldGenerator
 
+            root_seed = str(seed) if seed is not None else new_root_seed()
+            validate_core_definitions()
+            self.rng_streams = RngStreamRegistry(root_seed)
+            self.id_factory = InstanceIdFactory(root_seed)
+            self.random_events = RandomEventsGenerator()
+            self.event_chain_system = EventChainSystem(self.random_events)
+            self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
+
             # Tests and tooling can use ":memory:" without touching a player's
             # local world. The desktop application keeps the normal default.
             self.database = Database(db_path)
             self.database.connect()
             self.database.initialize_schema()
 
-            generator = WorldGenerator(self.database, seed)
-            self.world = generator.generate_world(engine=self)
-            self._initial_bonuses = list(selected_bonuses or [])
-            self._persistent_bonuses = list(self._initial_bonuses)
-            self.player = self._create_player(self._persistent_bonuses)
-            self._initialize_places_and_quests()
-            self.combat_system = CombatSystem(RandomGen(f"{self.world.seed}:combat"))
-            self.gacha_system.initialize_clock(self.current_tick)
-            self._initialize_npc_timelines()
+            with self.domain_scope("world.bootstrap"):
+                generator = WorldGenerator(
+                    self.database,
+                    root_seed,
+                    rng=self.rng_streams.stream("world.geometry"),
+                )
+                self.world = generator.generate_world(engine=self)
+                self._initial_bonuses = list(selected_bonuses or [])
+                self._persistent_bonuses = list(self._initial_bonuses)
+                self.player = self._create_player(self._persistent_bonuses)
+                self._initialize_places_and_quests()
+                self.gacha_system.initialize_clock(self.current_tick)
+                self._initialize_npc_timelines()
 
             logger.info("World generated: %s", self.world.name)
             logger.info("Regions: %s, Sects: %s", len(self.world.regions), len(self.world.sects))
@@ -298,6 +324,7 @@ class GameEngine:
                 continue
             self._place_quests.append({
                 "id": f"scout-{place.id}",
+                "stable_id": new_instance_id("task"),
                 "name": f"Survey {place.name}",
                 "description": f"Travel to {place.name}, survive the route, then return to {giver.name}.",
                 "giver_place_id": giver.id,
@@ -359,7 +386,8 @@ class GameEngine:
         self._record_world_incident("travel", target.region_id, message, {"player": True, "place_id": target.id})
 
     def _on_tick(self, tick: int) -> None:
-        self._process_simulation(tick)
+        with self.domain_scope("simulation.legacy"):
+            self._process_simulation(tick)
         if tick % 100 == 0 and tick != self._last_save_tick:
             self._save_game()
             self._last_save_tick = tick
@@ -374,6 +402,7 @@ class GameEngine:
         qi_density = 5
         context = {
             "actor_id": self.PLAYER_ID,
+            "actor_stable_id": getattr(self.player, "stable_id", ""),
             "path": getattr(getattr(self.player, "cultivation", None), "path", "Sword"),
             "region": getattr(self.player, "region_id", None),
             "region_name": "the surrounding region",
@@ -391,6 +420,23 @@ class GameEngine:
                         "danger": region.danger_level,
                     })
                     break
+
+            place = self.current_place
+            if place:
+                place_tags = tags_for_place_kind(place.kind)
+                context.update({
+                    "place_id": place.id,
+                    "place_stable_id": place.stable_id,
+                    "place_kind": place.kind,
+                    "place_tags": sorted(place_tags),
+                    "security": {"city": 8, "settlement": 6, "sect": 9}.get(place.kind, 1),
+                    "situation_sources": ([{
+                        "actor_id": f"wildlife:{place.stable_id}",
+                        "current_place_id": place.stable_id,
+                        "source_type": "local_population",
+                        "source_id": place.stable_id,
+                    }] if "beast_habitat" in place_tags else []),
+                })
 
             nearby = []
             for npc in self.world.npcs:
@@ -426,6 +472,7 @@ class GameEngine:
     def _record_world_incident(self, incident_type: str, region_id: int, title: str, data: Optional[dict] = None) -> None:
         self._world_incidents.append({
             "id": len(self._world_incidents) + 1,
+            "stable_id": new_instance_id("situation"),
             "type": incident_type,
             "region_id": int(region_id or 0),
             "title": title,
@@ -598,7 +645,7 @@ class GameEngine:
             ):
                 self._publish_procedural_event(event, allow_chain_start=False)
 
-            event = generate_random_event(
+            event = self.random_events.generate_event(
                 character_name=self.player.name,
                 character_stage=self.player.cultivation.stage,
                 character_talent=self.player.talent / 100.0,
@@ -774,7 +821,7 @@ class GameEngine:
             try:
                 skill_id = int(technique.technique_id[:7], 16)
             except ValueError:
-                skill_id = abs(hash(technique.technique_id)) % 1_000_000
+                skill_id = stable_numeric_id(technique.technique_id)
             skills.append(CombatSkill(
                 id=skill_id,
                 name=move.name,
@@ -790,15 +837,7 @@ class GameEngine:
         combat_stats = character.get_base_combat_stats()
         # Player has equipment-aware sheet stats; NPCs intentionally use the
         # shared Character combat API and do not implement Player's UI helper.
-        if hasattr(character, "get_derived_stats"):
-            body = float(character.get_derived_stats().get("body", 0.0))
-        else:
-            body = (
-                10.0
-                + character.cultivation.stage * 8.0
-                + character.cultivation.sublevel * 1.8
-                + character.talent * 0.18
-            )
+        body = float(character.get_body_stat())
         # World HP remains a compact injury resource, while combat HP is a
         # derived endurance pool. This gives duels room for techniques, defense
         # and status effects without inflating healing/recovery everywhere else.
@@ -893,6 +932,7 @@ class GameEngine:
         self._battle_sequence += 1
         record = {
             "id": self._battle_sequence,
+            "stable_id": new_instance_id("battle"),
             "tick": self.current_tick,
             "source": source,
             "region_id": int(region_id or 0),
@@ -1411,7 +1451,8 @@ class GameEngine:
             self.time_system.advance_tick()
 
         self.relationship_manager.clear_character(self.PLAYER_ID)
-        self.event_chain_system = EventChainSystem()
+        self.random_events = RandomEventsGenerator()
+        self.event_chain_system = EventChainSystem(self.random_events)
         self.player = self._create_player(self._persistent_bonuses)
         self.player.dao_points = remaining_dao
         self.player.rebirth_count = rebirth_count
@@ -1842,6 +1883,7 @@ class GameEngine:
         self._event_sequence += 1
         return {
             "id": self._event_sequence,
+            "stable_id": new_instance_id("event"),
             "tick": self.time_system.current_tick,
             "game_hours": self.time_system.game_hours,
             "type": event_type,

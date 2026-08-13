@@ -6,6 +6,8 @@ Based on GDD Section 5 and DevelopmentRules 2.4
 from dataclasses import dataclass, field
 from typing import Optional
 
+from core.ids import new_instance_id
+
 
 @dataclass
 class Region:
@@ -24,6 +26,7 @@ class Region:
     """
     
     id: int = 0
+    stable_id: str = field(default_factory=lambda: new_instance_id("region"))
     name: str = ""
     type: str = "Mountain"
     qi_density: int = 5
@@ -80,6 +83,7 @@ class Region:
         """Convert region to dictionary for serialization."""
         return {
             'id': self.id,
+            'stable_id': self.stable_id,
             'name': self.name,
             'type': self.type,
             'qi_density': self.qi_density,
@@ -98,6 +102,7 @@ class Region:
         """Create Region from database row."""
         return cls(
             id=row['id'],
+            stable_id=row.get('stable_id') or new_instance_id("region"),
             name=row['name'],
             type=row['type'],
             qi_density=row['qi_density'],

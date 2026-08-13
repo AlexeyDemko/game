@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, Optional
 
+from core.ids import new_instance_id
+from core.situations import validate_beast_incident_context
 from systems.items import ItemRarity, ItemType, ProceduralItemFactory
 
 
@@ -44,6 +46,7 @@ class GameEvent:
     importance: EventImportance = EventImportance.NORMAL
     timestamp: int = 0
     data: Dict = field(default_factory=dict)
+    situation_id: str = field(default_factory=lambda: new_instance_id("situation"))
 
     def to_log_string(self) -> str:
         icon = {
@@ -61,6 +64,7 @@ class GameEvent:
 
     def to_dict(self) -> Dict:
         return {
+            "situation_id": self.situation_id,
             "type": self.event_type.value,
             "title": self.title,
             "description": self.description,
@@ -195,9 +199,13 @@ class RandomEventsGenerator:
             for row in nearby
         )
         meaningful_memory = any(row.get("relationship_memory") for row in nearby)
+        beast_incident_allowed = validate_beast_incident_context(context).allowed
         weights = {
             EventType.DISCOVERY: 18 + luck * 6,
-            EventType.COMBAT: 8 + danger * 2.2 + (10 if hostile_memory else 0),
+            EventType.COMBAT: (
+                8 + danger * 2.2 + (10 if hostile_memory else 0)
+                if beast_incident_allowed or hostile_memory else 0
+            ),
             EventType.SOCIAL: 11 + (5 if meaningful_memory else 0),
             EventType.SECT: 8 if has_sect else 2,
             EventType.LEGACY: 1.4 + max(0, stage - 2) * 1.2 + luck * 1.5,
@@ -213,9 +221,17 @@ class RandomEventsGenerator:
         data = {
             "actor": character_name,
             "actor_id": context.get("actor_id"),
+            "actor_stable_id": context.get("actor_stable_id"),
             "location": region,
             "region": context.get("region"),
             "region_name": region,
+            "place_id": context.get("place_id"),
+            "place_stable_id": context.get("place_stable_id"),
+            "place_kind": context.get("place_kind"),
+            "source_ids": [
+                source.get("source_id") or source.get("actor_id")
+                for source in context.get("situation_sources", [])
+            ],
             "cause": context.get("cause") or "the shifting circumstances of the region",
             "stakes": context.get("stakes") or "cultivation, safety, or opportunity",
             "resolution_system": "event",
@@ -365,6 +381,20 @@ class RandomEventsGenerator:
                     event_type, "Cultivator Conflict",
                     f"Tension with {nearby_target.get('name')} in {region} crossed the point where words could settle it.",
                     character_name, EventImportance.IMPORTANT, current_tick, common,
+                )
+
+            if not validate_beast_incident_context(context).allowed:
+                common.update({
+                    "opponent_kind": "none",
+                    "resolution_system": "event",
+                    "cause": "local security and the absence of a credible hostile source",
+                    "stakes": "whether a tense encounter becomes public disorder",
+                    "consequences": ["warning", "local_witnesses"],
+                })
+                return GameEvent(
+                    EventType.SOCIAL, "Tension Under Watch",
+                    f"A tense encounter in {region} dissolved before local witnesses allowed it to become a fight.",
+                    character_name, EventImportance.MINOR, current_tick, common,
                 )
 
             enemy = random.choice(self.BEASTS)

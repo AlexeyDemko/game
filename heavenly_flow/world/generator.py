@@ -7,6 +7,7 @@ import random
 import logging
 from typing import Optional, List
 
+from core.ids import new_instance_id
 from data.database import Database
 from world.regions import Region
 
@@ -61,11 +62,14 @@ class WorldGenerator:
         "Sect", "Order", "Pavilion", "Hall", "Gate"
     ]
     
-    def __init__(self, database: Database, seed: Optional[str] = None):
+    def __init__(self, database: Database, seed: Optional[str] = None, rng=None):
         self.db = database
         
         # Initialize RNG with seed
-        if seed:
+        if rng is not None:
+            self.seed = str(seed)
+            self.rng = rng
+        elif seed:
             self.rng = random.Random(seed)
             self.seed = seed
         else:
@@ -242,6 +246,7 @@ class WorldGenerator:
             
             sect = {
                 'id': i + 1,
+                'stable_id': new_instance_id("sect"),
                 'name': self._generate_sect_name(),
                 'philosophy': self.rng.choice(philosophies),
                 'speciality': self.rng.choice(['Cultivation', 'Combat', 'Crafting', 'Research']),
