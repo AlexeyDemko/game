@@ -70,8 +70,10 @@ from systems.power_budget import (
     prepared_power_profile,
     threat_forecast,
 )
-from systems.techniques import ProceduralTechniqueFactory, Technique, create_slice_techniques, create_starter_techniques
+from systems.techniques import ProceduralTechniqueFactory, Technique, create_starter_techniques
 from systems.cultivation_methods import random_starter_method
+from systems.economy import EconomySystem, RESOURCE_DEFINITIONS
+from systems.tasks import TaskSystem
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +100,8 @@ class GameEngine:
         self.time_system = TimeSystem()
         self.cultivation_system = CultivationSystem()
         self.gacha_system = GachaSystem()
+        self.economy_system = EconomySystem()
+        self.task_system = TaskSystem(self.economy_system)
         self.random_events = RandomEventsGenerator()
         self.event_chain_system = EventChainSystem(self.random_events)
         self.situation_director = SituationDirector(self.rng_streams.stream("director.schedule"))
@@ -201,7 +205,7 @@ class GameEngine:
                 self._initial_bonuses = list(selected_bonuses or [])
                 self._persistent_bonuses = list(self._initial_bonuses)
                 self.player = self._create_player(self._persistent_bonuses)
-                self._initialize_places_and_quests()
+                self._initialize_places_and_quests(reset_economy=True)
                 self.gacha_system.initialize_clock(self.current_tick)
                 self._initialize_npc_timelines()
 
@@ -244,20 +248,9 @@ class GameEngine:
             starter = next(row for row in starter_pool if method_path in row.paths)
         player.add_technique(starter, auto_activate=True)
 
-        # M3 exposes one complete, testable stance vocabulary at the start. The
-        # forms are damaged basin fragments at mastery one; finding teachers and
-        # mastery proofs remains future progression rather than hidden content.
-        slice_by_id = {row.definition_id: row for row in create_slice_techniques()}
-        family_ids = list(player.cultivation_method.definition.combat_technique_ids)
-        universal_ids = [
-            "technique.reedstep", "technique.guarding_breath", "technique.root_listening_pause",
-        ]
-        for technique_id in [*family_ids, *universal_ids]:
-            if len(player.techniques) >= 6:
-                break
-            technique = slice_by_id.get(technique_id)
-            if technique:
-                player.add_technique(technique, auto_activate=True)
+        # A first-life wanderer starts with one embarrassing fragment, not a
+        # complete combat kit.  The fifteen M3 forms are progression content:
+        # teachers, manuals, danger sites and exceptionally rare fate events.
         self._configure_default_stance(player)
 
         if self.world and getattr(self.world, "places", None):
@@ -374,29 +367,22 @@ class GameEngine:
     # ------------------------------------------------------------------
     # Tick simulation / context
     # ------------------------------------------------------------------
-    def _initialize_places_and_quests(self) -> None:
-        self._place_quests = []
+    def _initialize_places_and_quests(self, reset_economy: bool = True) -> None:
+        """M4 compatibility boundary for older tooling and the presentation.
+
+        The old Survey dictionaries are gone.  `_place_quests` remains an alias
+        while callers migrate to TaskSystem.
+        """
         if not self.world:
+            self._place_quests = []
             return
-        for place in self.world.places:
-            if place.kind != "danger":
-                continue
-            giver = next(
-                (row for row in self.world.places if row.region_id == place.region_id and row.kind in {"city", "settlement"}),
-                None,
-            )
-            if not giver:
-                continue
-            self._place_quests.append({
-                "id": f"scout-{place.id}",
-                "stable_id": new_instance_id("task"),
-                "name": f"Survey {place.name}",
-                "description": f"Travel to {place.name}, survive the route, then return to {giver.name}.",
-                "giver_place_id": giver.id,
-                "target_place_id": place.id,
-                "reward_stones": 8 + place.danger,
-                "reward_resource": self.player.cultivation_method.resource_name if self.player and self.player.cultivation_method else "Five-Color Essence",
-            })
+        if reset_economy:
+            self.economy_system = EconomySystem()
+            self.economy_system.initialize(self.world, self.current_tick)
+        self.task_system = TaskSystem(self.economy_system)
+        self.task_system.initialize(self.world, self.current_tick)
+        self._place_quests = self.task_system.tasks
+        self._completed_quest_ids = self.task_system.completed_ids
 
     def get_place(self, place_id: Optional[int]):
         if not self.world or place_id is None:
@@ -406,6 +392,17 @@ class GameEngine:
     @property
     def current_place(self):
         return self.get_place(getattr(self.player, "current_place_id", None))
+
+    def _unlock_feature(self, feature_id: str, reason: str) -> bool:
+        if not self.player or self.player.feature_unlocks.get(feature_id, False):
+            return False
+        self.player.feature_unlocks[feature_id] = True
+        self.add_event(
+            "knowledge_unlock",
+            f"New understanding: {reason}",
+            {"featureId": feature_id, "reason": reason},
+        )
+        return True
 
     def can_enter_place(self, place) -> bool:
         if not place or not self.player:
@@ -442,10 +439,7 @@ class GameEngine:
         self.player.region_id = target.region_id
         self.player.activity = "explore" if target.kind in {"danger", "landmark"} else "rest"
         self.player.auto_cultivate = False
-        for quest in self.player.active_quests:
-            if quest.get("state") == "active" and quest.get("target_place_id") == target.id:
-                quest["state"] = "return"
-                quest["description"] = "Objective complete. Return to the quest giver for your reward."
+        self.task_system.arrive(target.id, self.player.active_quests)
         message = f"{self.player.name} arrived at {target.name} after travelling from {origin.name if origin else 'the road'}."
         self.add_event("player_travel", "➜ " + message, {"place_id": target.id, "region_id": target.region_id})
         self._record_world_incident("travel", target.region_id, message, {"player": True, "place_id": target.id})
@@ -764,6 +758,23 @@ class GameEngine:
             return
         self._tick_lifecycle(tick)
         self._advance_player_travel(tick)
+        if tick % 24 == 0:
+            economy_events = self.economy_system.update_day(tick)
+            task_events = self.task_system.update_day(
+                tick, self.player.active_quests if self.player else [],
+            )
+            for event in [*economy_events, *task_events]:
+                if event.get("type") == "shortage":
+                    definition = RESOURCE_DEFINITIONS[event["resourceId"]]
+                    self.add_event(
+                        "economy_shortage",
+                        f"Market pressure: demand for {definition.name} went unmet by {event['missing']}.",
+                        event,
+                    )
+                elif event.get("type") == "task_expired":
+                    self.add_event(
+                        "task_expired", f"{event['name']} resolved without the wanderer; its cause remained in the world.", event,
+                    )
         if self._rebirth_pending is not None:
             # The world continues during a between-lives fast-forward, but the
             # dead player's personal event generator stays silent.
@@ -1281,11 +1292,20 @@ class GameEngine:
         qi_ratio = combatant.current_qi / max(1.0, combatant.max_qi)
         character.qi = max(0.0, min(character.max_qi, character.max_qi * qi_ratio))
 
-    def _practice_combat_techniques(self, character, turns: int) -> list[str]:
+    def _practice_combat_techniques(self, character, outcome) -> list[str]:
+        used: dict[str, int] = {}
+        for entry in outcome.log:
+            definition_id = entry.breakdown.get("techniqueDefinitionId")
+            if entry.actor == character.name and definition_id:
+                used[definition_id] = used.get(definition_id, 0) + 1
+        if not used:
+            return []
+        # Real use, not battle duration, drives mastery. One short encounter can
+        # train one form without mysteriously leveling the whole loadout.
+        amount = 1.0 + max(used.values()) * 0.65
         leveled = character.practice_active_techniques(
-            3.5 + turns * 0.55,
-            tick=self.current_tick,
-            reason="combat",
+            amount, tick=self.current_tick, reason="combat",
+            technique_definition_ids=set(used),
         )
         return [technique.name for technique in leveled]
 
@@ -1721,7 +1741,8 @@ class GameEngine:
             "outcome_causes": outcome_causes,
             "aftermath": aftermath,
         })
-        mastery_gains = self._practice_combat_techniques(self.player, outcome.turns)
+        self._unlock_feature("combat_stance", "surviving a real exchange reveals how learned forms are assigned")
+        mastery_gains = self._practice_combat_techniques(self.player, outcome)
         if mastery_gains:
             data["technique_mastery_up"] = mastery_gains
 
@@ -1805,8 +1826,8 @@ class GameEngine:
             attacker_down = attacker.id in outcome.casualties
             target_down = target.id in outcome.casualties
             self.relationship_manager.modify_relationship(attacker.id, target.id, "violent_conflict", -15)
-            self._practice_combat_techniques(attacker, outcome.turns)
-            self._practice_combat_techniques(target, outcome.turns)
+            self._practice_combat_techniques(attacker, outcome)
+            self._practice_combat_techniques(target, outcome)
 
             if attacker_won:
                 self._sync_character_from_combat(attacker, attacker_c)
@@ -1887,7 +1908,7 @@ class GameEngine:
         )
         won = outcome.winner == attacker.id
         attacker_down = attacker.id in outcome.casualties
-        self._practice_combat_techniques(attacker, outcome.turns)
+        self._practice_combat_techniques(attacker, outcome)
         if won:
             self._sync_character_from_combat(attacker, attacker_c)
             message = f"{attacker.name} hunted and defeated a {beast_name}."
@@ -1937,15 +1958,16 @@ class GameEngine:
     # ------------------------------------------------------------------
     def _calculate_dao_earned(self, player) -> int:
         stats = getattr(player, "life_stats", {})
-        return max(5, int(
-            player.cultivation.stage * 8
-            + player.cultivation.sublevel * 2
-            + stats.get("victories", 0) // 2
-            + stats.get("cultivator_kills", 0) * 2
-            + stats.get("rare_treasures", 0) * 3
-            + len(player.techniques) * 2
-            + max(0, player.age - 20) // 8
-        ))
+        # Meta growth rewards distinct life achievements, not technique spam or
+        # farming weak opponents. A failed first life still leaves one trace.
+        meaningful = (
+            max(0, player.cultivation.stage - 1) * 3
+            + stats.get("breakthroughs", 0) // 3
+            + min(3, stats.get("victories", 0) // 10)
+            + min(3, stats.get("rare_treasures", 0) // 2)
+            + (1 if player.age >= 60 else 0)
+        )
+        return max(1, min(15, 1 + int(meaningful)))
 
     def _handle_player_death(self, cause: str, killer=None) -> bool:
         if not self.player or not self.player.is_alive or self._rebirth_pending is not None:
@@ -2105,7 +2127,9 @@ class GameEngine:
             if rebirth_place:
                 self.player.current_place_id = rebirth_place.id
         self._player_travel = None
-        self._initialize_places_and_quests()
+        # The world economy survived the dead incarnation and kept updating;
+        # only new task offers are cast for the new life.
+        self._initialize_places_and_quests(reset_economy=False)
         if legacy_technique:
             legacy_technique.origin = f"A remembered fragment from {old_player.name}'s previous incarnation."
             legacy_technique.mastery = max(1, min(3, legacy_technique.mastery))
@@ -2201,38 +2225,82 @@ class GameEngine:
         place = self.get_place(place_id)
         if not place or "Shop" not in place.services and "Pill Pavilion" not in place.services:
             return []
-        rows = [
-            ("basic_cultivation_pill", 6),
-            ("qi_breakthrough_pill", 18),
-            ("five_color_essence", 8),
-            ("moon_dew", 8),
-            ("refined_iron_sand", 8),
-        ]
-        if place.kind == "settlement":
-            rows = [row for row in rows if row[0] != "qi_breakthrough_pill"]
-        stock = []
-        for key, price in rows:
-            item = get_item_by_name(key)
-            if item:
-                stock.append({"key": key, "name": item.name, "price": price, "description": item.effect_description})
-        return stock
+        rows = self.economy_system.market_stock(place.id)
+        place_names = {row.id: row.name for row in self.world.places}
+        for row in rows:
+            row["origins"] = [place_names.get(place_id, "Unknown source") for place_id in row.pop("originPlaceIds", [])]
+            row["reasonSummary"] = " · ".join(row.get("reasons", []))
+            row["routeSummary"] = " / ".join(route["name"] for route in row.get("routes", []))
+        return rows
+
+    def get_resource_source_routes(self, place_id: int) -> list[dict]:
+        rows = self.economy_system.source_routes(place_id, self.current_tick)
+        place = self.get_place(place_id)
+        for row in rows:
+            row["sourceName"] = place.name if place else "Unknown source"
+        return rows
+
+    def acquire_resource_route(self, place_id: int, resource_id: str, route_id: str) -> tuple[bool, str]:
+        place = self.get_place(place_id)
+        if not self.player or not place or not self.current_place or self.current_place.id != place.id:
+            return False, "You must stand at the resource source."
+        definition = RESOURCE_DEFINITIONS.get(resource_id)
+        if not definition:
+            return False, "Unknown resource."
+        item = get_item_by_name(definition.item_key)
+        if not item:
+            return False, "The resource has no item definition."
+        if not self.player.inventory.get_item(item.name) and self.player.inventory.is_full():
+            return False, "Inventory is full."
+        success, message, lots, hours = self.economy_system.acquire_at_source(
+            place.id, resource_id, route_id, self.player.stable_id, self.current_tick,
+        )
+        if not success:
+            return False, message
+        item.quantity = sum(row.quantity for row in lots)
+        item.metadata.update({"lotIds": [row.lot_id for row in lots], "resourceId": definition.definition_id, "route": route_id})
+        for lot in lots:
+            item.record_history(self.current_tick, lot.state.lower(), owner=self.player.name, detail=f"lot={lot.lot_id}; route={route_id}; origin={lot.origin_place_id}")
+        self.player.add_item(item)
+        if hours:
+            self._session_time_skip = True
+            try:
+                for _ in range(hours):
+                    self.time_system.advance_tick()
+            finally:
+                self._session_time_skip = False
+        self._unlock_feature("economy_provenance", "working a physical source reveals its owner, yield and recovery cycle")
+        return True, f"{message} Time spent: {hours} hours."
 
     def buy_shop_item(self, place_id: int, item_key: str) -> tuple[bool, str]:
         place = self.get_place(place_id)
         if not place or not self.current_place or place.id != self.current_place.id:
             return False, "You must be at this place to trade."
         stock = next((row for row in self.get_shop_stock(place.id) if row["key"] == item_key), None)
+        definition = next((row for row in RESOURCE_DEFINITIONS.values() if row.item_key == item_key), None)
         item = get_item_by_name(item_key)
-        if not stock or not item:
+        if not stock or not definition or not item:
             return False, "The merchant does not carry that item."
+        if not stock.get("available"):
+            return False, stock.get("accessReason") or "No free stock."
         if self._spirit_stones() < stock["price"]:
             return False, "Not enough spirit stones."
-        self.player.inventory.remove_item("Basic Spirit Stone", stock["price"])
-        item.quantity = 1
-        if not self.player.add_item(item):
-            self._add_spirit_stones(stock["price"])
+        existing = self.player.inventory.get_item(item.name)
+        if not existing and self.player.inventory.is_full():
             return False, "Inventory is full."
-        return True, f"Bought {item.name} for {stock['price']} spirit stones."
+        success, message, lots, total = self.economy_system.purchase(
+            place.id, definition.definition_id, 1, self.player.stable_id, self.current_tick,
+        )
+        if not success:
+            return False, message
+        self.player.inventory.remove_item("Basic Spirit Stone", total)
+        item.quantity = sum(row.quantity for row in lots)
+        item.metadata.update({"lotIds": [row.lot_id for row in lots], "resourceId": definition.definition_id})
+        for lot in lots:
+            item.record_history(self.current_tick, "transferred", owner=self.player.name, detail=f"lot={lot.lot_id}; producer={lot.producer_id}; origin={lot.origin_place_id}")
+        self.player.add_item(item)
+        self._unlock_feature("economy_provenance", "market ownership, origin and scarcity can now be inspected")
+        return True, f"Bought {item.name} for {total} spirit stones from finite stock."
 
     def sell_common_junk(self, place_id: int) -> tuple[bool, str]:
         place = self.get_place(place_id)
@@ -2248,45 +2316,67 @@ class GameEngine:
             return False, "No common junk or surplus materials to sell."
         earned = 0
         for item in sellable:
-            removed = self.player.inventory.remove_item(item.name, item.quantity)
-            if removed:
-                earned += max(1, removed.quantity * 2)
+            earned += max(1, item.quantity * 2)
+        treasury = self.economy_system.market_treasury.get(place.id, 0)
+        if treasury < earned:
+            return False, f"The shop can only pay {treasury} spirit stones today."
+        for item in sellable:
+            self.player.inventory.remove_item(item.name, item.quantity)
+        self.economy_system.market_treasury[place.id] = treasury - earned
         self._add_spirit_stones(earned)
         return True, f"Sold common junk for {earned} spirit stones."
 
     def get_available_quest(self, place_id: int) -> Optional[dict]:
-        unavailable = {quest.get("id") for quest in (self.player.active_quests if self.player else [])} | self._completed_quest_ids
-        return next((quest for quest in self._place_quests if quest["giver_place_id"] == int(place_id) and quest["id"] not in unavailable), None)
+        active_ids = {quest.get("id") for quest in (self.player.active_quests if self.player else [])}
+        quest = self.task_system.offer_at(place_id, active_ids)
+        if quest:
+            definition = RESOURCE_DEFINITIONS[quest["reward_resource_id"]]
+            quest["reward_resource"] = definition.name
+            quest["reward_resource_ru"] = definition.name_ru
+        return quest
 
     def accept_place_quest(self, quest_id: str) -> tuple[bool, str]:
         if not self.player or not self.current_place:
             return False, "No quest can be accepted here."
-        quest = next((row for row in self._place_quests if row["id"] == quest_id), None)
-        if not quest or quest["giver_place_id"] != self.current_place.id:
-            return False, "That commission is not offered here."
         if any(row.get("id") == quest_id for row in self.player.active_quests):
             return False, "Quest already accepted."
-        self.player.active_quests.append({**quest, "state": "active"})
-        return True, f"Quest accepted: {quest['name']}."
+        success, message, quest = self.task_system.accept(
+            quest_id, self.current_place.id, self.current_tick,
+        )
+        if success and quest:
+            definition = RESOURCE_DEFINITIONS[quest["reward_resource_id"]]
+            self.player.active_quests.append({**quest, "reward_resource": definition.name, "reward_resource_ru": definition.name_ru})
+            self._unlock_feature("economy_provenance", "this commission reserved a real owner-held reward lot")
+        return success, message
+
+    def resolve_place_quest(self, quest_id: str, approach_id: str) -> tuple[bool, str]:
+        if not self.player or not self.current_place:
+            return False, "Reach the task location first."
+        return self.task_system.resolve(
+            quest_id, approach_id, self.current_place.id,
+            self.player.active_quests, self.current_tick,
+        )
 
     def claim_place_quest(self, quest_id: str) -> tuple[bool, str]:
         if not self.player or not self.current_place:
             return False, "Return to the quest giver first."
-        quest = next((row for row in self.player.active_quests if row.get("id") == quest_id), None)
-        if not quest or quest.get("state") != "return" or quest.get("giver_place_id") != self.current_place.id:
-            return False, "The commission is not ready to turn in."
-        self._add_spirit_stones(quest["reward_stones"])
-        resource_keys = {
-            "Five-Color Essence": "five_color_essence",
-            "Moon Dew": "moon_dew",
-            "Refined Iron Sand": "refined_iron_sand",
-        }
-        reward = get_item_by_name(resource_keys.get(quest["reward_resource"], "five_color_essence"))
-        if reward:
-            self.player.add_item(reward)
-        self._completed_quest_ids.add(quest["id"])
-        self.player.active_quests.remove(quest)
-        return True, f"Commission complete: +{quest['reward_stones']} spirit stones and {quest['reward_resource']}."
+        success, message, lots, stones = self.task_system.claim(
+            quest_id, self.current_place.id, self.player.active_quests,
+            self.player.stable_id, self.current_tick,
+        )
+        if not success:
+            return False, message
+        if lots:
+            definition = RESOURCE_DEFINITIONS[lots[0].resource_id]
+            reward = get_item_by_name(definition.item_key)
+            if reward:
+                reward.quantity = sum(row.quantity for row in lots)
+                reward.metadata.update({"lotIds": [row.lot_id for row in lots], "resourceId": definition.definition_id})
+                for lot in lots:
+                    reward.record_history(self.current_tick, "task_transfer", owner=self.player.name, detail=f"lot={lot.lot_id}; task={quest_id}")
+                self.player.add_item(reward)
+        self._add_spirit_stones(stones)
+        return True, message
 
     def refine_player_cultivation_method(self) -> tuple[bool, str]:
         method = self.player.cultivation_method if self.player else None
@@ -2392,6 +2482,7 @@ class GameEngine:
             record["completedTick"] = self.current_tick
             self._cultivation_session_history.append(record)
             self._cultivation_session_history = self._cultivation_session_history[-40:]
+            self._unlock_feature("cultivation_anatomy", "your first deliberate session made the vessel and meridians legible")
             self.add_event(
                 "cultivation_session",
                 "☯ " + result.get("summary", "Cultivation session completed."),
@@ -2408,6 +2499,7 @@ class GameEngine:
             return False, "No primary cultivation method is known."
         success, message = method.choose_node(str(node_id), str(option_id))
         if success:
+            self._unlock_feature("session_planner", "the first irreversible method choice reveals deliberate cultivation sessions")
             self.add_event(
                 "method_node",
                 f"◆ {self.player.name} committed to {message}",
@@ -2455,6 +2547,7 @@ class GameEngine:
         if self._last_breakthrough_ready_state == state:
             return
         self._last_breakthrough_ready_state = state
+        self._unlock_feature("breakthrough_dossier", "reaching a genuine bottleneck reveals preparation requirements")
         preview = self.preview_player_breakthrough("balanced")
         chance = (
             (float(preview.get("successMin", 0)) + float(preview.get("successMax", 0))) / 200.0

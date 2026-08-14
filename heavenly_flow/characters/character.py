@@ -414,11 +414,16 @@ class Character:
             modifiers["qi_efficiency"] += (technique.qi_efficiency + technique.growth_bonus("qi_efficiency")) * factor
         return {key: min(0.85, value) for key, value in modifiers.items()}
 
-    def practice_active_techniques(self, amount: float, tick: int = 0, reason: str = "use") -> List[Technique]:
+    def practice_active_techniques(
+        self, amount: float, tick: int = 0, reason: str = "use",
+        technique_definition_ids: Optional[set[str]] = None,
+    ) -> List[Technique]:
         leveled: List[Technique] = []
         if amount <= 0:
             return leveled
         for technique in self.get_active_techniques():
+            if technique_definition_ids is not None and technique.definition_id not in technique_definition_ids:
+                continue
             if technique.practice(amount, tick=tick, reason=reason):
                 leveled.append(technique)
         return leveled
@@ -489,9 +494,16 @@ class Character:
         self.last_cultivation_gain = actual_progress
         self.qi = min(self.max_qi, self.qi + max(0.0, actual_progress) * 3.0)
 
-        # Mastery is slow background growth; combat is a faster mastery source.
+        # Cultivation is not free combat-school training. Only one technique
+        # with an actual cultivation component receives slow background use;
+        # battle forms advance only when their move appears in a combat log.
         if actual_progress > 0:
-            self.practice_active_techniques(actual_progress * 1.25, tick=current_tick, reason="cultivation")
+            practice_target = next(
+                (row for row in self.get_active_techniques() if row.cultivation_bonus > 0),
+                None,
+            )
+            if practice_target:
+                practice_target.practice(actual_progress * 0.20, tick=current_tick, reason="cultivation")
         return actual_progress
 
     def get_base_combat_stats(self) -> Dict[str, float]:

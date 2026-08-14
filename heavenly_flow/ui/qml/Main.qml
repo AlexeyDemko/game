@@ -79,7 +79,7 @@ ApplicationWindow {
                     ColumnLayout {
                         spacing: 0
                         Text { text: "HEAVENLY FLOW"; color: window.lightTheme ? "#243d45" : "#edf1f9"; font.pixelSize: 17; font.weight: Font.DemiBold; font.letterSpacing: 1.0 }
-                        Text { text: "天道流转  •  living cultivation world"; color: window.lightTheme ? "#617b78" : "#6f7d99"; font.pixelSize: 9 }
+                        Text { text: "天道流转  •  " + gameBridge.t("app.subtitle", "living cultivation world"); color: window.lightTheme ? "#617b78" : "#6f7d99"; font.pixelSize: 9 }
                     }
                 }
 
@@ -90,9 +90,9 @@ ApplicationWindow {
 
                     Repeater {
                         model: [
-                            { id: "cultivation", label: "CULT ×10", active: window.debugStateSafe.cultivationX10 === true },
-                            { id: "immortal", label: "IMMORTAL", active: window.debugStateSafe.immortal === true },
-                            { id: "breakthrough", label: "AUTO ↑", active: window.debugStateSafe.autoBreakthrough === true }
+                            { id: "cultivation", label: gameBridge.t("debug.cultivation", "CULT ×10"), active: window.debugStateSafe.cultivationX10 === true },
+                            { id: "immortal", label: gameBridge.t("debug.immortal", "IMMORTAL"), active: window.debugStateSafe.immortal === true },
+                            { id: "breakthrough", label: gameBridge.t("debug.auto", "AUTO ↑"), active: window.debugStateSafe.autoBreakthrough === true }
                         ]
                         delegate: Button {
                             required property var modelData
@@ -147,6 +147,14 @@ ApplicationWindow {
                         ToolTip.visible: hovered
                         ToolTip.text: "End the current incarnation"
                     }
+
+                    Button {
+                        implicitWidth: 42; implicitHeight: 34
+                        text: gameBridge.language === "ru" ? "RU" : "EN"
+                        onClicked: gameBridge.setLanguage(gameBridge.language === "ru" ? "en" : "ru")
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Русский / English"
+                    }
                 }
 
                 Rectangle {
@@ -159,9 +167,9 @@ ApplicationWindow {
                         id: timeRow
                         anchors.centerIn: parent
                         spacing: 9
-                        Text { text: "DAY " + gameBridge.gameTime.day; color: "#67ddb0"; font.family: "Consolas"; font.pixelSize: 11; font.bold: true }
+                        Text { text: gameBridge.t("time.day", "DAY") + " " + gameBridge.gameTime.day; color: "#67ddb0"; font.family: "Consolas"; font.pixelSize: 11; font.bold: true }
                         Text { text: "·"; color: "#53617b" }
-                        Text { text: "HOUR " + gameBridge.gameTime.hour; color: window.lightTheme ? "#405a59" : "#bfc8da"; font.family: "Consolas"; font.pixelSize: 11 }
+                        Text { text: gameBridge.t("time.hour", "HOUR") + " " + gameBridge.gameTime.hour; color: window.lightTheme ? "#405a59" : "#bfc8da"; font.family: "Consolas"; font.pixelSize: 11 }
                         Text { text: "·"; color: "#53617b" }
                         Text { text: "T" + gameBridge.gameTime.tick; color: "#7586a6"; font.family: "Consolas"; font.pixelSize: 10 }
                     }

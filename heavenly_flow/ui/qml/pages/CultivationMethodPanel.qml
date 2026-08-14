@@ -12,6 +12,7 @@ Item {
     property var dossier: gameBridge.breakthroughDossier || ({})
     property var breakthroughPreview: dossier.preview || ({})
     property var primaryFlaw: (method.flawStates && method.flawStates.length) ? method.flawStates[0] : ({})
+    property var features: gameBridge.featureFlags || ({})
 
     function indexFor(rows, wanted) {
         if (!rows) return -1
@@ -65,6 +66,7 @@ Item {
             }
 
             RowLayout {
+                visible: root.features.cultivation_anatomy === true
                 Layout.fillWidth: true
                 Layout.preferredHeight: 290
                 spacing: 12
@@ -124,6 +126,7 @@ Item {
             }
 
             GlassPanel {
+                visible: root.features.session_planner === true
                 Layout.fillWidth: true
                 Layout.preferredHeight: 430
                 ColumnLayout {
@@ -207,6 +210,7 @@ Item {
             }
 
             GlassPanel {
+                visible: root.features.breakthrough_dossier === true
                 Layout.fillWidth: true
                 Layout.preferredHeight: 350
                 ColumnLayout {

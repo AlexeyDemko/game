@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 from core.config import CHRONICLE_VISIBLE_EVENTS, NPC_CHRONICLE_VISIBLE_EVENTS
 from core.time_system import TimeSpeed
 from systems.items import ItemType
+from core.localization import translate
 
 
 class GameBridge(QObject):
@@ -40,6 +41,7 @@ class GameBridge(QObject):
         self._cultivation_session_action = ""
         self._breakthrough_approach = "balanced"
         self._rebirth_snapshot_emitted = False
+        self._language = "ru"
         # Map coordinates are presentation state rather than simulation state.
         # Keeping them here lets a tracked NPC finish a visible journey even
         # when the accelerated simulation has already made several decisions.
@@ -67,6 +69,24 @@ class GameBridge(QObject):
     def _notify(self, message: str, success: bool = True) -> None:
         self.toastRequested.emit(message, success)
         self.stateChanged.emit()
+
+    @Property(str, notify=stateChanged)
+    def language(self) -> str:
+        return self._language
+
+    @Slot(str)
+    def setLanguage(self, language: str) -> None:
+        if language in {"ru", "en"} and language != self._language:
+            self._language = language
+            self.stateChanged.emit()
+
+    @Slot(str, str, result=str)
+    def t(self, key: str, fallback: str = "") -> str:
+        return translate(self._language, key, fallback)
+
+    @Property("QVariantMap", notify=stateChanged)
+    def featureFlags(self) -> dict:
+        return dict(self.engine.player.feature_unlocks) if self.engine.player else {}
 
     # ------------------------------------------------------------------
     # Global/world snapshots
@@ -371,6 +391,21 @@ class GameBridge(QObject):
         region = next((row for row in self.engine.world.regions if row.id == place.region_id), None)
         current = self.engine.current_place
         quest = self.engine.get_available_quest(place.id)
+        quest_view = dict(quest) if quest else {}
+        if quest_view and self._language == "ru":
+            quest_view["name"] = quest_view.get("name_ru", quest_view.get("name", ""))
+            quest_view["description"] = quest_view.get("description_ru", quest_view.get("description", ""))
+        source_routes = self.engine.get_resource_source_routes(place.id)
+        if self._language == "ru":
+            route_ru = {
+                "work_share": "Работа за долю", "direct_gather": "Самостоятельный сбор",
+                "garden_work": "Работа в саду", "night_harvest": "Ночной сбор",
+                "array_service": "Обслуживание формации", "ruin_salvage": "Разбор руин",
+                "quarry_shift": "Смена в шахте", "tailings_gather": "Перебор отвалов",
+            }
+            for row in source_routes:
+                row["resourceName"] = row.get("resourceNameRu", row.get("resourceName", ""))
+                row["name"] = route_ru.get(row.get("id"), row.get("name", ""))
         return {
             "id": place.id, "name": place.name, "kind": place.kind.title(),
             "kindKey": place.kind, "region": region.name if region else "Unknown",
@@ -382,7 +417,8 @@ class GameBridge(QObject):
             "lockReason": f"Requires realm {place.access_realm} or sect recognition" if not self.engine.can_enter_place(place) else "",
             "hasShop": "Shop" in place.services or "Pill Pavilion" in place.services,
             "hasQuestBoard": "Quest Board" in place.services,
-            "quest": dict(quest) if quest else {},
+            "quest": quest_view,
+            "resourceSources": source_routes,
             "knownThreats": [{
                 "id": row.get("population_id", ""),
                 "name": row.get("name", "Unknown population"),
@@ -394,11 +430,27 @@ class GameBridge(QObject):
 
     @Property("QVariantList", notify=stateChanged)
     def shopStock(self) -> list[dict]:
-        return self.engine.get_shop_stock(self._selected_place_id) if self._selected_place_id else []
+        rows = self.engine.get_shop_stock(self._selected_place_id) if self._selected_place_id else []
+        if self._language == "ru":
+            for row in rows:
+                row["name"] = row.get("nameRu", row.get("name", ""))
+        return rows
 
     @Property("QVariantList", notify=stateChanged)
     def activeQuests(self) -> list[dict]:
-        return list(self.engine.player.active_quests) if self.engine.player else []
+        rows = [dict(row) for row in self.engine.player.active_quests] if self.engine.player else []
+        if self._language == "ru":
+            for row in rows:
+                row["name"] = row.get("name_ru", row.get("name", ""))
+                row["description"] = row.get("description_ru", row.get("description", ""))
+                localized_approaches = []
+                for approach in row.get("approaches", []):
+                    view = dict(approach)
+                    view["name"] = view.get("name_ru", view.get("name", ""))
+                    view["description"] = view.get("description_ru", view.get("description", ""))
+                    localized_approaches.append(view)
+                row["approaches"] = localized_approaches
+        return rows
 
     # ------------------------------------------------------------------
     # Player/build
@@ -473,6 +525,18 @@ class GameBridge(QObject):
                 {"name": "Heat", "value": f"{float(method.state.get('heat', 0)):.1f}", "detail": "current tempering heat"},
                 {"name": "Recovery debt", "value": f"{float(method.state.get('recovery_debt', 0)):.1f}", "detail": "load awaiting recovery"},
             ]
+        nodes = method.node_projection()
+        visible_nodes = []
+        locked_teaser_added = False
+        for node in nodes:
+            if node.get("status") in {"chosen", "available"}:
+                visible_nodes.append(node)
+            elif not locked_teaser_added:
+                teaser = dict(node)
+                teaser["options"] = []
+                teaser["description"] = "A later layer of the damaged scripture; its alternatives remain unreadable."
+                visible_nodes.append(teaser)
+                locked_teaser_added = True
         return {
             "id": method.method_id, "name": method.name, "archetype": method.archetype,
             "grade": method.grade, "principle": method.principle, "flaw": method.flaw,
@@ -484,7 +548,7 @@ class GameBridge(QObject):
             "nextCondition": method.next_condition,
             "canRefine": method.can_refine(self.engine.player.inventory),
             "completedSessions": method.completed_sessions,
-            "nodes": method.node_projection(),
+            "nodes": visible_nodes,
             "actions": method.available_actions(),
             "state": dict(method.state),
             "stateRows": state_rows,
@@ -1126,9 +1190,19 @@ class GameBridge(QObject):
         success, message = self.engine.sell_common_junk(place_id)
         self._notify(message, success)
 
+    @Slot(int, str, str)
+    def acquireResourceRoute(self, place_id: int, resource_id: str, route_id: str) -> None:
+        success, message = self.engine.acquire_resource_route(place_id, resource_id, route_id)
+        self._notify(message, success)
+
     @Slot(str)
     def acceptQuest(self, quest_id: str) -> None:
         success, message = self.engine.accept_place_quest(quest_id)
+        self._notify(message, success)
+
+    @Slot(str, str)
+    def resolveQuest(self, quest_id: str, approach_id: str) -> None:
+        success, message = self.engine.resolve_place_quest(quest_id, approach_id)
         self._notify(message, success)
 
     @Slot(str)

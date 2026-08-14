@@ -9,8 +9,8 @@ class EngineSmokeTests(unittest.TestCase):
         engine = GameEngine()
         try:
             self.assertTrue(engine.initialize(seed="smoke-test", selected_bonuses=[], db_path=":memory:"))
-            self.assertEqual(6, len(engine.player.techniques))
-            self.assertEqual(6, len(engine.player.active_technique_ids))
+            self.assertEqual(1, len(engine.player.techniques))
+            self.assertEqual(1, len(engine.player.active_technique_ids))
             self.assertTrue(any(row.drawback and row.definition_id in {
                 "technique.cracked_reed_breathing",
                 "technique.crooked_iron_skin_primer",

@@ -11,6 +11,9 @@ from systems.enemies import ENEMY_ARCHETYPES, ENEMY_MOVES
 from systems.items import ITEMS_DATABASE
 from systems.techniques import create_slice_techniques, create_starter_techniques
 from systems.situation_director import all_situation_specs
+from systems.economy import RESOURCE_DEFINITIONS
+from systems.crafting import RECIPE_DEFINITIONS, validate_recipes
+from systems.tasks import TASK_TEMPLATES
 
 
 def build_core_definition_registry() -> DefinitionRegistry:
@@ -41,6 +44,24 @@ def build_core_definition_registry() -> DefinitionRegistry:
         ))
     for wound in WOUND_DEFINITIONS.values():
         registry.register(DefinitionRecord(wound.definition_id))
+    for resource in RESOURCE_DEFINITIONS.values():
+        registry.register(DefinitionRecord(
+            resource.definition_id,
+            references=(f"item.{resource.item_key}",),
+        ))
+    for recipe in RECIPE_DEFINITIONS.values():
+        registry.register(DefinitionRecord(
+            recipe.definition_id,
+            references=tuple(resource_id for resource_id, _quantity in recipe.inputs),
+        ))
+    for task in TASK_TEMPLATES:
+        registry.register(DefinitionRecord(
+            task.definition_id,
+            references=(task.reward_resource_id,),
+        ))
+    recipe_errors = validate_recipes(set(RESOURCE_DEFINITIONS))
+    if recipe_errors:
+        raise ValueError("; ".join(recipe_errors))
     return registry
 
 

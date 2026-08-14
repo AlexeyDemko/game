@@ -365,13 +365,13 @@ Item {
                         visible: !!gameBridge.selectedPlace.id
                         columns: 2
                         Layout.fillWidth: true
-                        Text { text: "Danger"; color: "#7787a2"; font.pixelSize: 9 }
+                        Text { text: gameBridge.t("world.danger", "Danger"); color: "#7787a2"; font.pixelSize: 9 }
                         Text { text: gameBridge.selectedPlace.danger || 0; color: (gameBridge.selectedPlace.danger || 0) >= 7 ? "#dc7b76" : "#dce5f2"; font.bold: true }
-                        Text { text: "Services"; color: "#7787a2"; font.pixelSize: 9 }
+                        Text { text: gameBridge.t("world.services", "Services"); color: "#7787a2"; font.pixelSize: 9 }
                         Text { text: gameBridge.selectedPlace.services || "None"; color: "#c1ccdc"; font.pixelSize: 9; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                     }
 
-                    SectionTitle { visible: (gameBridge.selectedPlace.knownThreats || []).length > 0; text: "Known Local Threats" }
+                    SectionTitle { visible: (gameBridge.selectedPlace.knownThreats || []).length > 0; text: gameBridge.t("world.threats", "Known Local Threats") }
                     Repeater {
                         model: gameBridge.selectedPlace.knownThreats || []
                         delegate: Rectangle {
@@ -395,7 +395,7 @@ Item {
                         visible: gameBridge.selectedPlace.canTravel === true
                         Layout.fillWidth: true
                         implicitHeight: 40
-                        text: "Begin journey"
+                        text: gameBridge.t("world.journey", "Begin journey")
                         background: Rectangle { radius: 8; color: travelButton.hovered ? "#397d69" : "#2c6556"; border.color: "#5ea58d" }
                         contentItem: Text { text: travelButton.text; color: "#eff7f3"; font.pixelSize: 10; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: gameBridge.travelToPlace(gameBridge.selectedPlace.id)
@@ -403,10 +403,34 @@ Item {
 
                     Rectangle { visible: !!gameBridge.selectedPlace.id; Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#293a57" }
 
-                    SectionTitle { visible: gameBridge.selectedPlace.hasShop === true; text: "Local Shop" }
+                    SectionTitle { visible: (gameBridge.selectedPlace.resourceSources || []).length > 0; text: "Resource Source" }
+                    Repeater {
+                        model: gameBridge.selectedPlace.resourceSources || []
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true; Layout.preferredHeight: 82; radius: 7
+                            color: "#142735"; border.color: modelData.available ? "#3d6c64" : "#4c4652"
+                            RowLayout {
+                                anchors.fill: parent; anchors.margins: 8; spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 2
+                                    Text { text: modelData.resourceName + "  •  " + modelData.name; color: "#b9dcca"; font.pixelSize: 9; font.bold: true }
+                                    Text { text: modelData.description; color: "#7f91a4"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                    Text { text: "Source condition " + modelData.producerCondition + "%" + (modelData.reason ? "  •  " + modelData.reason : ""); color: modelData.available ? "#719789" : "#b47b88"; font.pixelSize: 7 }
+                                }
+                                Button {
+                                    implicitWidth: 70; implicitHeight: 31; text: "Do"
+                                    enabled: gameBridge.selectedPlace.playerHere === true && modelData.available === true
+                                    onClicked: gameBridge.acquireResourceRoute(gameBridge.selectedPlace.id, modelData.resourceId, modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    SectionTitle { visible: gameBridge.selectedPlace.hasShop === true; text: gameBridge.t("world.market", "Local Market") }
                     Text {
                         visible: gameBridge.selectedPlace.hasShop === true
-                        text: gameBridge.selectedPlace.playerHere ? "Your purse: " + gameBridge.player.spiritStones + " spirit stones" : "Travel here to trade."
+                        text: gameBridge.selectedPlace.playerHere ? gameBridge.t("world.purse", "Your purse") + ": " + gameBridge.player.spiritStones : gameBridge.t("world.travel_trade", "Travel here to trade.")
                         color: "#8797b1"
                         font.pixelSize: 9
                     }
@@ -415,7 +439,7 @@ Item {
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 54
+                            Layout.preferredHeight: gameBridge.featureFlags.economy_provenance === true ? 104 : 58
                             radius: 7
                             color: "#111f34"
                             border.color: "#2c405d"
@@ -426,14 +450,17 @@ Item {
                                     Layout.fillWidth: true
                                     spacing: 2
                                     Text { text: modelData.name; color: "#dce5f2"; font.pixelSize: 9; font.bold: true }
-                                    Text { text: modelData.description; color: "#74849e"; font.pixelSize: 8; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: (modelData.available ? gameBridge.t("world.stock", "Stock") + ": " + modelData.quantity : gameBridge.t("world.out_of_stock", "No free lot")) + "  •  " + modelData.description; color: modelData.available ? "#74849e" : "#c47c89"; font.pixelSize: 8; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { visible: gameBridge.featureFlags.economy_provenance === true; text: gameBridge.t("world.origin", "Origin") + ": " + ((modelData.origins || []).join(", ") || "—"); color: "#778aa6"; font.pixelSize: 8; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { visible: gameBridge.featureFlags.economy_provenance === true; text: modelData.reasonSummary || ""; color: "#657893"; font.pixelSize: 7; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { visible: gameBridge.featureFlags.economy_provenance === true; text: gameBridge.t("world.routes", "Routes") + ": " + (modelData.routeSummary || "—"); color: "#8e9976"; font.pixelSize: 7; elide: Text.ElideRight; Layout.fillWidth: true }
                                 }
                                 Button {
                                     id: buyButton
                                     implicitWidth: 58
                                     implicitHeight: 30
                                     text: modelData.price + " ◇"
-                                    enabled: gameBridge.selectedPlace.playerHere === true
+                                    enabled: gameBridge.selectedPlace.playerHere === true && modelData.available === true
                                     onClicked: gameBridge.buyShopItem(gameBridge.selectedPlace.id, modelData.key)
                                 }
                             }
@@ -444,11 +471,11 @@ Item {
                         visible: gameBridge.selectedPlace.hasShop === true && gameBridge.selectedPlace.playerHere === true
                         Layout.fillWidth: true
                         implicitHeight: 34
-                        text: "Sell common junk"
+                        text: gameBridge.t("world.sell_junk", "Sell common junk")
                         onClicked: gameBridge.sellCommonJunk(gameBridge.selectedPlace.id)
                     }
 
-                    SectionTitle { visible: gameBridge.selectedPlace.hasQuestBoard === true; text: "Quest Board" }
+                    SectionTitle { visible: gameBridge.selectedPlace.hasQuestBoard === true; text: gameBridge.t("world.board", "Quest Board") }
                     Rectangle {
                         visible: gameBridge.selectedPlace.hasQuestBoard === true && !!gameBridge.selectedPlace.quest.id
                         Layout.fillWidth: true
@@ -467,35 +494,51 @@ Item {
                                 Layout.alignment: Qt.AlignRight
                                 implicitWidth: 84
                                 implicitHeight: 28
-                                text: "Accept"
+                                text: gameBridge.t("world.accept", "Accept")
                                 enabled: gameBridge.selectedPlace.playerHere === true
                                 onClicked: gameBridge.acceptQuest(gameBridge.selectedPlace.quest.id)
                             }
                         }
                     }
 
-                    SectionTitle { visible: gameBridge.activeQuests.length > 0; text: "Active Quests" }
+                    SectionTitle { visible: gameBridge.activeQuests.length > 0; text: gameBridge.t("world.active_tasks", "Active Tasks") }
                     Repeater {
                         model: gameBridge.activeQuests
                         delegate: Rectangle {
                             required property var modelData
+                            property var taskData: modelData
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 88
+                            Layout.preferredHeight: taskData.state === "decision" ? 178 : 94
                             radius: 8
                             color: modelData.state === "return" ? "#183328" : "#151f32"
                             border.color: modelData.state === "return" ? "#4f8b70" : "#2c3d57"
                             ColumnLayout {
                                 anchors.fill: parent
                                 anchors.margins: 8
-                                Text { text: modelData.name; color: "#d8e2ef"; font.pixelSize: 9; font.bold: true }
-                                Text { text: modelData.description; color: "#8392a9"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.fillHeight: true }
+                                Text { text: taskData.name; color: "#d8e2ef"; font.pixelSize: 9; font.bold: true }
+                                Text { text: taskData.description; color: "#8392a9"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.fillHeight: true }
+                                RowLayout {
+                                    visible: taskData.state === "decision"
+                                    Layout.fillWidth: true
+                                    Repeater {
+                                        model: taskData.approaches || []
+                                        delegate: Button {
+                                            required property var modelData
+                                            Layout.fillWidth: true; implicitHeight: 48
+                                            text: modelData.name
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: modelData.description
+                                            onClicked: gameBridge.resolveQuest(taskData.id, modelData.id)
+                                        }
+                                    }
+                                }
                                 Button {
-                                    visible: modelData.state === "return" && modelData.giver_place_id === gameBridge.selectedPlace.id && gameBridge.selectedPlace.playerHere === true
+                                    visible: taskData.state === "return" && taskData.giver_place_id === gameBridge.selectedPlace.id && gameBridge.selectedPlace.playerHere === true
                                     Layout.alignment: Qt.AlignRight
                                     implicitWidth: 92
                                     implicitHeight: 26
-                                    text: "Claim reward"
-                                    onClicked: gameBridge.claimQuest(modelData.id)
+                                    text: gameBridge.t("world.claim", "Claim reward")
+                                    onClicked: gameBridge.claimQuest(taskData.id)
                                 }
                             }
                         }

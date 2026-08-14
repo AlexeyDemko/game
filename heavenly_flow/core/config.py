@@ -20,10 +20,10 @@ CULTIVATION_FLOW_MAX = 1.24
 
 # Heavenly Eye (GDD 15): it is an omen, not a button that can be spammed.
 # The exact next opening is intentionally hidden from the player.
-HEAVENLY_EYE_INITIAL_MIN_TICKS = 36
-HEAVENLY_EYE_INITIAL_MAX_TICKS = 72
-HEAVENLY_EYE_COOLDOWN_MIN_TICKS = 72   # 3 game days
-HEAVENLY_EYE_COOLDOWN_MAX_TICKS = 168  # 7 game days
+HEAVENLY_EYE_INITIAL_MIN_TICKS = 240   # 10 game days
+HEAVENLY_EYE_INITIAL_MAX_TICKS = 480   # 20 game days
+HEAVENLY_EYE_COOLDOWN_MIN_TICKS = 720   # 30 game days
+HEAVENLY_EYE_COOLDOWN_MAX_TICKS = 2160  # 90 game days
 
 # Player/NPC encounters. Known NPCs are discovered through actual meetings.
 PLAYER_NPC_ENCOUNTER_CHANCE_PER_TICK = 0.022

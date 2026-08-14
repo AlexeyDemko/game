@@ -39,6 +39,15 @@ Feature входит в production только если:
 - имеет deterministic fixture and measurable DoD;
 - укладывается в content ceiling первой провинции.
 
+### 0.1 Зафиксированные продуктовые принципы (14 августа 2026)
+
+- **Нищий старт.** Первая жизнь начинается с одной позорной, неполной основной техники и одного слабого боевого фрагмента. Полный M3-набор не выдаётся автоматически.
+- **Мир не подстраивает силу под игрока.** Ранний герой закономерно борется с голытьбой, слабыми бродячими культиваторами и повреждёнными зверями; гений великой секты является читаемой угрозой, а не честным scaled encounter.
+- **Лестница угроз в духе Pendor.** В провинции сосуществуют запоминающиеся слабые, средние, элитные и почти легендарные группы. Их происхождение, состав, трофеи и поведение различаются; верхние ступени требуют техники, союзников и подготовки.
+- **Редкое возвышение.** Полноценная техника приходит от учителя/секты, опасного наследия, редкого authored-события либо дорогого наследия следующей жизни. Heavenly Eye — исключительное знамение раз в десятки игровых дней, не регулярный лут.
+- **Знание открывает интерфейс.** Stance появляется после боя, anatomy после осознанной сессии, dossier у барьера, provenance после сделки/контракта. Locked content даёт один намёк, а не восемь панелей.
+- **Мастерство только от применения.** Боевая форма растёт, если реально использована; фоновая культивация не прокачивает весь набор приёмов.
+
 ## 1. Canonical milestones
 
 ### M0 — Truth baseline and deterministic contract
@@ -103,13 +112,16 @@ Feature входит в production только если:
 
 Оценка: 5–8 сессий. Зависимости: M1, M3.
 
-- [ ] Producers, StockLots, ownership, reservations, consumers and routes.
-- [ ] Scarcity/price/access with visible reasons.
-- [ ] 18 slice resources, 12 recipes, finite critical stocks.
-- [ ] Replace Survey quests with first 4–6 world-state tasks.
-- [ ] Three acquisition routes for each critical resource.
+- [x] Producers, StockLots, ownership, reservations, consumers and routes.
+- [x] Scarcity/price/access with visible reasons.
+- [x] 18 slice resources, 12 recipes, finite critical stocks.
+- [x] Replace Survey quests with first 4–6 world-state tasks.
+- [x] Three acquisition routes for each critical resource.
+- [x] RU/EN catalog boundary and Russian M4 task/market reading path (full literary localization remains M9).
 
 Готово: no virtual reward/universal stock; 90-day economy has shortages but zero permanent deadlocks.
+
+Статус: выполнено 14 августа 2026. Evidence: `docs/design/baselines/M4_RESOURCE_ECOLOGY.md`, `heavenly_flow/tests/test_m4_economy.py`, `python -m tools.m4_report`.
 
 ### M5 — NPC intent, knowledge and purposeful travel
 
@@ -155,6 +167,8 @@ Feature входит в production только если:
 - [ ] Seven places and nine routes in authored first province.
 - [ ] 10 significant NPC, 12 systemic tasks, 24 event archetypes, ≤42 story beats.
 - [ ] Progressive onboarding and skippable prologue.
+- [ ] Nищий старт и threat ladder T0–T5: голытьба/раненые звери → бродяги → организованные группы → ученики и культисты → региональные герои → бедствие.
+- [ ] Нет level scaling: для каждого tier заданы faction/source, tactics, tells, loot ceiling и причины обойти, договориться либо вернуться позже.
 - [ ] Regional climax with political + method actions and failure continuation.
 - [ ] First death/epitaph/legacy/world skip/second-life variation.
 - [ ] Causal Chronicle and complete battle/session/task information direction.
@@ -166,6 +180,7 @@ Feature входит в production только если:
 Оценка: 5–8 сессий. Зависимость: stable M8 text/definitions.
 
 - [ ] String IDs and complete EN/RU catalogs/glossary.
+- [ ] Литературная редактура xianxia-терминологии и имён поверх M4 critical-path каталога; новая строка из M5–M8 сразу получает ключ и русский draft.
 - [ ] Locale switch in settings/start; layout/plural/fallback tests.
 - [ ] Theme singleton and coherent dark/light palettes.
 - [ ] Debug UI separate from release UI and flagged saves.

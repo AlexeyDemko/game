@@ -273,6 +273,51 @@ ITEMS_DATABASE: Dict[str, Item] = {
     ),
 }
 
+# M4 vertical-slice materials and recipe outputs.  These are definitions only;
+# runtime instances must still come from EconomySystem lots or a declared
+# recipe, never from a universal shop table.
+for _key, _name, _description in (
+    ("bitter_reed", "Bitter Reed", "A harsh medicinal reed cut from the cold edge of the marsh."),
+    ("clean_river_water", "Clean River Water", "Sealed water from an upstream channel, suitable for basic medicine."),
+    ("marsh_resin", "Marsh Resin", "Sticky resin used to seal timber, leather and simple wards."),
+    ("wood_sap_essence", "Wood Sap Essence", "Living Wood-aspect sap drawn without killing its source."),
+    ("ember_pearl", "Ember Pearl", "A bead of persistent Fire pressure recovered from hot stone."),
+    ("loam_heart", "Loam Heart", "Dense Earth-aspect loam that holds a stable spiritual pattern."),
+    ("deepwater_pearl", "Deepwater Pearl", "A cold pearl formed where river Qi settles below sunlight."),
+    ("common_iron_ore", "Common Iron Ore", "Unrefined ore from a working vein; useful but still impure."),
+    ("brace_timber", "Brace Timber", "Straight timber selected for mine braces and heavy repairs."),
+    ("burrow_beast_hide", "Burrow Beast Hide", "Tough hide with a trace of subterranean Earth Qi."),
+    ("burrow_beast_marrow", "Burrow Beast Marrow", "Potent marrow used in dangerous body-tempering medicine."),
+    ("cooling_moss", "Cooling Moss", "Pale moss that draws heat from flesh and unstable meridians."),
+    ("array_ink", "Array Ink", "Mineral ink that holds a novice formation line for several days."),
+    ("storm_glass", "Storm Glass", "Fused translucent grit left where lightning struck wet stone."),
+):
+    ITEMS_DATABASE[_key] = Item(
+        definition_id=f"item.{_key}", name=_name, item_type=ItemType.MATERIAL,
+        rarity=ItemRarity.COMMON, description=_description,
+        effect_description="A finite sourced material", stackable=True,
+    )
+
+for _key, _name, _type, _effect in (
+    ("meridian_cooling_paste", "Meridian Cooling Paste", ItemType.CULTIVATION_PILL, "Reduces heat and deviation load"),
+    ("bone_setting_poultice", "Bone-Setting Poultice", ItemType.CULTIVATION_PILL, "Supports recovery from bone wounds"),
+    ("reed_clearing_draught", "Reed-Clearing Draught", ItemType.CULTIVATION_PILL, "Clears a small amount of impurity"),
+    ("balanced_gate_pill", "Balanced Gate Pill", ItemType.BREAKTHROUGH_PILL, "Stabilizes a prepared breakthrough"),
+    ("treated_brace_timber", "Treated Brace Timber", ItemType.MATERIAL, "A reinforced structural component"),
+    ("quarry_guard_vest", "Quarry Guard Vest", ItemType.ARMOR, "Protection against impact and hot grit"),
+    ("body_infusion_salve", "Body Infusion Salve", ItemType.CULTIVATION_PILL, "Enables a controlled body-tempering load"),
+    ("five_line_diagnostic_set", "Five-Line Diagnostic Set", ItemType.ARTIFACT, "Reveals elemental imbalance"),
+    ("dusk_turning_lamp", "Dusk Turning Lamp", ItemType.ARTIFACT, "Stabilizes one Yin–Yang transition"),
+    ("reed_route_ward", "Reed Route Ward", ItemType.ARTIFACT, "Reduces one route pressure"),
+    ("elemental_suppression_seal", "Elemental Suppression Seal", ItemType.ARTIFACT, "Suppresses a local elemental surge"),
+):
+    ITEMS_DATABASE[_key] = Item(
+        definition_id=f"item.{_key}", name=_name, item_type=_type,
+        rarity=ItemRarity.UNCOMMON, description=f"An authored M4 recipe output. {_effect}.",
+        effect_value=0.08, effect_description=_effect,
+        stackable=_type in {ItemType.CULTIVATION_PILL, ItemType.BREAKTHROUGH_PILL, ItemType.MATERIAL},
+    )
+
 
 class Inventory:
     """Single inventory implementation for Player and NPC objects."""

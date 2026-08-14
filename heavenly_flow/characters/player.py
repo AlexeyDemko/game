@@ -55,6 +55,17 @@ class Player(Character):
         self.death_escape_charges = 0
         self.cultivation_method: Optional[CultivationMethod] = None
         self.debug_immortal = False
+        # Progressive disclosure is gameplay state, not a presentation-only
+        # toggle. Later save work will persist this same dictionary.
+        self.feature_unlocks: Dict[str, bool] = {
+            "method_intro": True,
+            "session_planner": False,
+            "cultivation_anatomy": False,
+            "combat_stance": False,
+            "economy_provenance": False,
+            "breakthrough_dossier": False,
+            "crafting": False,
+        }
 
     def die(self, cause: str = "unknown", tick: int = 0, killer_id: Optional[int] = None) -> None:
         """Honor the engine's developer immortality across every damage path."""
@@ -370,5 +381,6 @@ class Player(Character):
             "death_escape_charges": self.death_escape_charges,
             "current_place_id": self.current_place_id,
             "cultivation_method": self.cultivation_method.to_dict() if self.cultivation_method else None,
+            "feature_unlocks": dict(self.feature_unlocks),
         })
         return data

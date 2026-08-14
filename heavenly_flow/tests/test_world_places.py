@@ -40,7 +40,15 @@ class WorldPlaceTests(unittest.TestCase):
             "Refined Iron Sand": "refined_iron_sand",
         }
 
-        bought, _ = self.engine.buy_shop_item(self.engine.current_place.id, key_by_name[method.resource_name])
+        wanted = key_by_name[method.resource_name]
+        market_id = next(
+            place_id for place_id in self.engine.economy_system.market_place_ids
+            if any(row["key"] == wanted and row["available"] for row in self.engine.get_shop_stock(place_id))
+        )
+        self.engine.player.current_place_id = market_id
+        self.engine.player.region_id = self.engine.get_place(market_id).region_id
+        self.engine._add_spirit_stones(20)
+        bought, _ = self.engine.buy_shop_item(market_id, wanted)
         refined, _ = self.engine.refine_player_cultivation_method()
 
         self.assertTrue(bought)
@@ -55,6 +63,9 @@ class WorldPlaceTests(unittest.TestCase):
 
         self.assertTrue(self.engine.travel_player_to_place(quest["target_place_id"])[0])
         self.finish_travel()
+        self.assertEqual("decision", self.engine.player.active_quests[0]["state"])
+        approach = self.engine.player.active_quests[0]["approaches"][0]["id"]
+        self.assertTrue(self.engine.resolve_place_quest(quest["id"], approach)[0])
         self.assertEqual("return", self.engine.player.active_quests[0]["state"])
 
         self.assertTrue(self.engine.travel_player_to_place(giver.id)[0])

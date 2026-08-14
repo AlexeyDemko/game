@@ -384,6 +384,7 @@ Item {
                     }
 
                     Rectangle {
+                        visible: gameBridge.featureFlags.combat_stance === true
                         Layout.fillWidth: true
                         Layout.preferredHeight: 74
                         radius: 10

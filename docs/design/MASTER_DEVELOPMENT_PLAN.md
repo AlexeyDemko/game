@@ -318,6 +318,8 @@ flowchart TD
 - Проблема: ресурс возникает под игрока и бесконечно продаётся.
 - Результат: игрок понимает, где ресурс производится, кто им владеет и почему он доступен.
 - Задачи: resource nodes, stock ledger, producers/consumers, restock, routes, scarcity/price, ownership/crime, three acquisition routes; task contracts вместо Survey.
+- Cross-cutting: RU/EN catalog boundary и русский critical path для market/tasks; полный литературный xianxia-pass после стабилизации текста в M9.
+- Progression correction: первая жизнь получает одну ущербную технику; остальные M3 forms становятся наградами учителя, места, наследия и исключительно редкого omen. Mastery начисляется только использованной форме.
 - Зависимости: M1, M3.
 - Data: 18 resources, 12 recipes, 3 markets, 8 systemic work definitions.
 - UI: stock/source/history/demand, route and seasonal forecast, contract provenance.
