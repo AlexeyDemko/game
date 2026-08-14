@@ -47,6 +47,14 @@ class CombatSkill:
     cooldown: int
     current_cooldown: int = 0
     mastery: int = 0  # 0..100, converted from Technique mastery by the engine.
+    definition_id: str = ""
+    instance_id: str = ""
+    roles: List[str] = field(default_factory=lambda: ["attack"])
+    effect_modules: List[str] = field(default_factory=lambda: ["effect.damage"])
+    tells: List[str] = field(default_factory=list)
+    counters: List[str] = field(default_factory=list)
+    produces_tags: List[str] = field(default_factory=list)
+    consumes_tags: List[str] = field(default_factory=list)
 
     def get_effective_power(self) -> int:
         return max(1, int(self.base_power * (1.0 + self.mastery / 250.0)))
@@ -95,6 +103,9 @@ class Combatant:
     defeat_threshold: float = 0.0
     prepared_power: float = 0.0
     definition_id: str = ""
+    combat_policy: Dict = field(default_factory=dict)
+    status_tags: set[str] = field(default_factory=set)
+    actions_taken: int = 0
 
     def get_effective_stat(self, stat_name: str) -> int:
         base_value = int(getattr(self, stat_name))
@@ -154,10 +165,43 @@ class Combatant:
         if hp_ratio < COMBAT_DEFEND_HP_THRESHOLD and self.flee_attempts >= 1:
             return CombatAction.DEFEND, None
 
-        usable = [skill for skill in self.skills if skill.can_use(self.current_qi)]
+        usable = [
+            skill for skill in self.skills
+            if skill.can_use(self.current_qi)
+            and all(tag == "qi" or tag in self.status_tags for tag in skill.consumes_tags)
+        ]
         if usable:
-            # Prefer the strongest available technique rather than always list order.
-            return CombatAction.SKILL, max(usable, key=lambda skill: skill.get_effective_power())
+            policy = str(self.combat_policy.get("policy", "balanced"))
+            if self.actions_taken == 0:
+                opener_id = self.combat_policy.get("opener", "")
+                opener = next((row for row in usable if row.instance_id == opener_id), None)
+                if opener:
+                    self.actions_taken += 1
+                    return CombatAction.SKILL, opener
+            if hp_ratio < 0.45 or policy == "guarded":
+                reaction_id = self.combat_policy.get("reaction", "")
+                reaction = next((row for row in usable if row.instance_id == reaction_id), None)
+                guard = reaction or next((row for row in usable if {"reaction", "guard"}.intersection(row.roles)), None)
+                if guard:
+                    self.actions_taken += 1
+                    return CombatAction.SKILL, guard
+            if policy == "method_flow":
+                chained = next((
+                    row for row in usable
+                    if row.consumes_tags and all(tag in self.status_tags for tag in row.consumes_tags)
+                ), None)
+                if chained:
+                    self.actions_taken += 1
+                    return CombatAction.SKILL, chained
+            if policy == "aggressive":
+                chosen = max(usable, key=lambda skill: (("finisher" in skill.roles), skill.get_effective_power()))
+            else:
+                core_ids = list(self.combat_policy.get("core", []))
+                chosen = next((row for wanted in core_ids for row in usable if row.instance_id == wanted), None)
+                chosen = chosen or max(usable, key=lambda skill: skill.get_effective_power())
+            self.actions_taken += 1
+            return CombatAction.SKILL, chosen
+        self.actions_taken += 1
         return CombatAction.ATTACK, None
 
 
@@ -299,6 +343,76 @@ class CombatSystem:
         chance = 0.16 + speed_diff / 150.0
         return self.rng.random() < max(0.05, min(0.55, chance))
 
+    @staticmethod
+    def _apply_typed_skill_effects(
+        actor: Combatant,
+        target: Combatant,
+        skill: CombatSkill,
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Resolve authored effect modules without guessing from display text."""
+        effects: list[str] = []
+        consumed: list[str] = []
+        produced: list[str] = []
+        for tag in skill.consumes_tags:
+            if tag != "qi" and tag in actor.status_tags:
+                actor.status_tags.remove(tag)
+                consumed.append(tag)
+        for tag in skill.produces_tags:
+            actor.status_tags.add(tag)
+            produced.append(tag)
+
+        modules = set(skill.effect_modules)
+        if modules.intersection({"effect.barrier", "effect.guard"}):
+            actor.add_buff("defense technique guard", 5, 2)
+            actor.is_defending = True
+            effects.append("guard formed")
+        if modules.intersection({"effect.evade", "effect.shift_range", "effect.conceal"}):
+            actor.add_buff("speed technique movement", 4, 2)
+            effects.append("position changed")
+        if "effect.reveal_tell" in modules:
+            actor.status_tags.add("observed")
+            produced.append("observed")
+            effects.append("tell read")
+        if "effect.method_draw" in modules:
+            effects.append("method reservoir opened")
+        if "effect.convert_tag" in modules:
+            effects.append("phase converted")
+        if "effect.suppress_tag" in modules:
+            removable = next((tag for tag in sorted(target.status_tags) if tag not in {"qi", "yin", "yang"}), "")
+            if removable:
+                target.status_tags.remove(removable)
+                effects.append(f"suppressed {removable}")
+        if "effect.resist_displacement" in modules:
+            actor.status_tags.add("rooted_guard")
+            produced.append("rooted_guard")
+        if "effect.reflect_marked" in modules:
+            actor.status_tags.add("reflection_ready")
+            produced.append("reflection_ready")
+        if "effect.store_yin" in modules:
+            actor.status_tags.add("yin")
+        if "effect.turn_polarity" in modules:
+            if "yin" in actor.status_tags:
+                actor.status_tags.discard("yin")
+                actor.status_tags.add("yang")
+            else:
+                actor.status_tags.discard("yang")
+                actor.status_tags.add("yin")
+            effects.append("polarity turned")
+        if "effect.interrupt" in modules:
+            target.add_buff("speed interrupted", -4, 2)
+            effects.append("intent interrupted")
+        if "effect.exposed_recovery" in modules:
+            actor.add_buff("defense exposed recovery", -4, 2)
+            effects.append("recovery exposed")
+        if "effect.guard_break" in modules:
+            target.is_defending = False
+            target.add_buff("defense guard broken", -5, 2)
+            effects.append("guard broken")
+        if modules.intersection({"effect.add_stress", "effect.transfer_stress"}):
+            actor.add_buff("defense body stress", -1, 2)
+            effects.append("body stress carried")
+        return effects, consumed, produced
+
     def execute_battle(
         self,
         combatants: List[Combatant],
@@ -387,34 +501,35 @@ class CombatSystem:
                     if skill and not actor.use_qi(skill.qi_cost):
                         skill = None
                     damage, critical, breakdown = self.calculate_damage_breakdown(actor, target, skill)
-                    actual = target.take_damage(damage)
-                    effect_text = ""
+                    deals_damage = not skill or "effect.damage" in skill.effect_modules
+                    actual = target.take_damage(damage) if deals_damage else 0
+                    effect_labels: list[str] = []
+                    consumed_tags: list[str] = []
+                    produced_tags: list[str] = []
                     if skill:
                         skill.current_cooldown = max(1, skill.cooldown)
                         action_text = f"uses {skill.name}"
-                        signature = (skill.name + " " + skill.description).lower()
-                        # Small readable elemental identities. They change future
-                        # turns without turning combat into an effect spreadsheet.
-                        if any(word in signature for word in ("fire", "flame", "blood", "sun")):
-                            target.add_buff("defense wound", -2, 3)
-                            effect_text = " • defense scarred"
-                        elif any(word in signature for word in ("ice", "frost", "water", "moon")):
-                            target.add_buff("speed chill", -2, 2)
-                            effect_text = " • movement chilled"
-                        elif any(word in signature for word in ("earth", "body", "mountain", "stone")):
-                            actor.add_buff("defense stance", 3, 2)
-                            effect_text = " • guard reinforced"
-                        elif any(word in signature for word in ("lightning", "thunder", "storm")):
-                            surge = max(1, int(actual * 0.18))
-                            actual += target.take_damage(surge)
-                            effect_text = " • lightning surge"
+                        effect_labels, consumed_tags, produced_tags = self._apply_typed_skill_effects(
+                            actor, target, skill,
+                        )
+                        breakdown.update({
+                            "techniqueDefinitionId": skill.definition_id,
+                            "roles": list(skill.roles),
+                            "effectModules": list(skill.effect_modules),
+                            "tells": list(skill.tells),
+                            "counters": list(skill.counters),
+                            "consumedTags": consumed_tags,
+                            "producedTags": produced_tags,
+                        })
                     else:
                         action_text = "attacks"
-                    result_text = f"deals {actual} damage" + (" — CRITICAL" if critical else "") + effect_text
+                    result_text = f"deals {actual} damage" + (" — CRITICAL" if critical and actual else "")
+                    if effect_labels:
+                        result_text += " • " + ", ".join(effect_labels)
                     breakdown["finalDamage"] = actual
                     log.append(CombatLogEntry(
                         turn, actor.name, action_text, target.name, result_text, actual,
-                        rule_id="combat.skill_damage" if skill else "combat.basic_damage",
+                        rule_id="combat.typed_skill" if skill else "combat.basic_damage",
                         breakdown=breakdown,
                     ))
                     if (
@@ -432,11 +547,11 @@ class CombatSystem:
                         casualties.append(target.character_id)
                         log.append(CombatLogEntry(turn, target.name, "falls", None, "can no longer continue"))
 
-                for combatant in combatants:
-                    combatant.is_defending = False
-                    combatant.tick_buffs()
-                    for skill in combatant.skills:
-                        skill.tick()
+            for combatant in combatants:
+                combatant.is_defending = False
+                combatant.tick_buffs()
+                for skill in combatant.skills:
+                    skill.tick()
 
         team1_alive = active(team1)
         team2_alive = active(team2)

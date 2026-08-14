@@ -35,6 +35,10 @@ class GameBridge(QObject):
         self._inventory_category = "All"
         self._fate_category = "Living"
         self._selected_battle_id: Optional[int] = None
+        self._cultivation_session_hours = 4
+        self._cultivation_session_focus = "method_state"
+        self._cultivation_session_action = ""
+        self._breakthrough_approach = "balanced"
         self._rebirth_snapshot_emitted = False
         # Map coordinates are presentation state rather than simulation state.
         # Keeping them here lets a tracked NPC finish a visible journey even
@@ -77,7 +81,11 @@ class GameBridge(QObject):
             "speed": self.engine.time_system.speed.value,
             "paused": bool(self.engine.time_system.is_paused),
             "pauseLocked": bool(self.engine._pause_tokens),
-            "pauseReason": "Pending combat decision" if self.engine.get_pending_combat() else "",
+            "pauseReason": (
+                "Pending combat decision" if self.engine.get_pending_combat()
+                else "Cultivation risk warning" if self.engine.get_pending_cultivation_session()
+                else ""
+            ),
         }
 
     @Property("QVariantMap", notify=stateChanged)
@@ -436,6 +444,35 @@ class GameBridge(QObject):
         if not method:
             return {}
         resource = self.engine.player.inventory.get_item(method.resource_name)
+        state_rows = []
+        if method.definition_id == "method.five_elements.fragmented":
+            state_rows = [
+                {"name": element, "value": f"{float(value):.1f}", "detail": "element reservoir"}
+                for element, value in method.state.get("reservoirs", {}).items()
+            ] + [
+                {"name": "Imbalance", "value": f"{float(method.state.get('imbalance', 0)):.1f}", "detail": "difference between reservoirs"},
+                {"name": "Cycle links", "value": str(method.state.get("cycle_links", 0)), "detail": "integrated transformations"},
+            ]
+        elif method.definition_id == "method.yin_yang.faded_turning":
+            state_rows = [
+                {"name": "Yin", "value": f"{float(method.state.get('yin', 0)):.1f}", "detail": "stored cold pole"},
+                {"name": "Yang", "value": f"{float(method.state.get('yang', 0)):.1f}", "detail": "stored bright pole"},
+                {"name": "Polarity", "value": str(method.state.get("polarity", "yin")).title(), "detail": "current active pole"},
+                {"name": "Turbulence", "value": f"{float(method.state.get('turbulence', 0)):.1f}", "detail": "unsafe transition load"},
+                {"name": "Transitions", "value": str(method.state.get("transition_count", 0)), "detail": "completed turns"},
+            ]
+        else:
+            state_rows = [
+                {
+                    "name": part.title(),
+                    "value": f"{float(values.get('temper', 0)):.1f}",
+                    "detail": f"stress {float(values.get('stress', 0)):.1f} · damage {float(values.get('damage', 0)):.1f}",
+                }
+                for part, values in method.state.get("parts", {}).items()
+            ] + [
+                {"name": "Heat", "value": f"{float(method.state.get('heat', 0)):.1f}", "detail": "current tempering heat"},
+                {"name": "Recovery debt", "value": f"{float(method.state.get('recovery_debt', 0)):.1f}", "detail": "load awaiting recovery"},
+            ]
         return {
             "id": method.method_id, "name": method.name, "archetype": method.archetype,
             "grade": method.grade, "principle": method.principle, "flaw": method.flaw,
@@ -446,6 +483,111 @@ class GameBridge(QObject):
             "resourceNeeded": method.resource_per_refinement,
             "nextCondition": method.next_condition,
             "canRefine": method.can_refine(self.engine.player.inventory),
+            "completedSessions": method.completed_sessions,
+            "nodes": method.node_projection(),
+            "actions": method.available_actions(),
+            "state": dict(method.state),
+            "stateRows": state_rows,
+            "flawStates": method.flaw_projection(),
+        }
+
+    @Property("QVariantMap", notify=stateChanged)
+    def cultivationAnatomy(self) -> dict:
+        player = self.engine.player
+        if not player:
+            return {}
+        cult = player.cultivation
+        return {
+            "vessel": [
+                {"id": key, "name": key.title(), "value": round(float(cult.vessel.get(key, 0.0)), 1)}
+                for key in ("skin", "sinew", "bone", "organs", "marrow")
+            ],
+            "vesselReadiness": round(cult.vessel_readiness, 1),
+            "meridianCoherence": round(cult.meridian_coherence, 1),
+            "openedMeridians": list(cult.meridians.get("opened", [])),
+            "blockedMeridians": list(cult.meridians.get("blocked", [])),
+            "foundation": [
+                {"id": key, "name": key.title(), "value": round(float(cult.foundation.get(key, 0.0)), 1)}
+                for key in ("stability", "purity", "coherence")
+            ],
+            "foundationGrade": str(cult.foundation.get("grade", "unformed")).title(),
+            "fatigue": round(float(cult.fatigue), 1),
+            "qiPressure": round(float(cult.qi_pressure), 1),
+            "conditions": [dict(row) for row in cult.conditions],
+            "deviations": [dict(row) for row in cult.deviations],
+        }
+
+    @Property("QVariantMap", notify=stateChanged)
+    def cultivationPlanner(self) -> dict:
+        method = self.engine.player.cultivation_method if self.engine.player else None
+        if not method:
+            return {}
+        actions = method.available_actions()
+        eligible_actions = [row for row in actions if row.get("eligible")]
+        known_ids = {row["id"] for row in eligible_actions}
+        if self._cultivation_session_action not in known_ids:
+            self._cultivation_session_action = eligible_actions[0]["id"] if eligible_actions else ""
+        plan = {
+            "hours": self._cultivation_session_hours,
+            "focus": self._cultivation_session_focus,
+            "action_id": self._cultivation_session_action,
+        }
+        preview = self.engine.preview_cultivation_session(plan)
+        history = self.engine.get_cultivation_session_history(1)
+        return {
+            "hours": self._cultivation_session_hours,
+            "focus": self._cultivation_session_focus,
+            "actionId": self._cultivation_session_action,
+            "durations": [
+                {"id": value, "name": f"{value} hours"} for value in (2, 4, 8, 12)
+            ],
+            "focuses": [
+                {"id": value, "name": label} for value, label in (
+                    ("progress", "Realm progress"), ("method_state", "Method state"),
+                    ("insight", "Insight"), ("purification", "Purification"),
+                    ("meridian", "Meridians"), ("healing", "Healing"),
+                )
+            ],
+            "actions": actions,
+            "preview": preview,
+            "pending": self.engine.get_pending_cultivation_session(),
+            "lastSession": history[-1] if history else {},
+        }
+
+    @Property("QVariantMap", notify=stateChanged)
+    def breakthroughDossier(self) -> dict:
+        preview = self.engine.preview_player_breakthrough(self._breakthrough_approach)
+        prepared = dict(self.engine.player.cultivation.breakthrough_plan) if self.engine.player else {}
+        return {
+            "approach": self._breakthrough_approach,
+            "approaches": [
+                {"id": "safe", "name": "Safe"},
+                {"id": "balanced", "name": "Balanced"},
+                {"id": "desperate", "name": "Desperate"},
+            ],
+            "preview": preview,
+            "prepared": prepared,
+        }
+
+    @Property("QVariantMap", notify=stateChanged)
+    def stanceView(self) -> dict:
+        player = self.engine.player
+        if not player:
+            return {}
+        policy = dict(player.combat_policy)
+        labels = {row.technique_id: row.name for row in player.techniques}
+        return {
+            "policy": policy.get("policy", "method_flow"),
+            "policies": [
+                {"id": "method_flow", "name": "Method Flow"},
+                {"id": "balanced", "name": "Balanced"},
+                {"id": "guarded", "name": "Guarded"},
+                {"id": "aggressive", "name": "Aggressive"},
+            ],
+            "opener": labels.get(policy.get("opener", ""), "Unassigned"),
+            "reaction": labels.get(policy.get("reaction", ""), "Unassigned"),
+            "movement": labels.get(policy.get("movement", ""), "Unassigned"),
+            "core": [labels.get(row, "Unknown form") for row in policy.get("core", [])],
         }
 
     @Property("QVariantList", notify=stateChanged)
@@ -511,6 +653,12 @@ class GameBridge(QObject):
                 "passive": technique.passive_summary(),
                 "move": move.name if move else "No combat form",
                 "moveDetail": f"Power {move.base_power} • Qi {move.qi_cost}" if move else "",
+                "roles": ", ".join(move.roles) if move else "passive",
+                "effects": ", ".join(row.replace("effect.", "").replace("_", " ") for row in move.effect_modules) if move else "",
+                "tells": ", ".join(move.tells) if move else "None",
+                "counters": ", ".join(move.counters) if move else "None",
+                "requires": ", ".join(move.consumes_tags) if move and move.consumes_tags else "None",
+                "produces": ", ".join(move.produces_tags) if move and move.produces_tags else "None",
                 "origin": technique.origin,
                 "conflict": technique.conflict_element or "None",
                 "synergy": technique.synergy_element or "None",
@@ -886,6 +1034,58 @@ class GameBridge(QObject):
     @Slot()
     def attemptBreakthrough(self) -> None:
         success, message = self.engine.attempt_player_breakthrough(use_item=True)
+        self._notify(message, success)
+
+    @Slot(int)
+    def setCultivationSessionHours(self, hours: int) -> None:
+        if int(hours) in {2, 4, 8, 12}:
+            self._cultivation_session_hours = int(hours)
+            self.stateChanged.emit()
+
+    @Slot(str)
+    def setCultivationSessionFocus(self, focus: str) -> None:
+        if focus in {"progress", "method_state", "insight", "purification", "meridian", "healing"}:
+            self._cultivation_session_focus = focus
+            self.stateChanged.emit()
+
+    @Slot(str)
+    def setCultivationSessionAction(self, action_id: str) -> None:
+        self._cultivation_session_action = str(action_id)
+        self.stateChanged.emit()
+
+    @Slot()
+    def startCultivationSession(self) -> None:
+        success, message, _result = self.engine.start_cultivation_session({
+            "hours": self._cultivation_session_hours,
+            "focus": self._cultivation_session_focus,
+            "action_id": self._cultivation_session_action,
+        })
+        self._notify(message, success)
+
+    @Slot(str)
+    def respondCultivationWarning(self, response: str) -> None:
+        success, message, _result = self.engine.respond_to_cultivation_warning(response)
+        self._notify(message, success)
+
+    @Slot(str, str)
+    def chooseCultivationNode(self, node_id: str, option_id: str) -> None:
+        success, message = self.engine.choose_cultivation_method_node(node_id, option_id)
+        self._notify(message, success)
+
+    @Slot(str)
+    def setBreakthroughApproach(self, approach: str) -> None:
+        if approach in {"safe", "balanced", "desperate"}:
+            self._breakthrough_approach = approach
+            self.stateChanged.emit()
+
+    @Slot()
+    def prepareBreakthrough(self) -> None:
+        success, message, _preview = self.engine.prepare_player_breakthrough(self._breakthrough_approach)
+        self._notify(message, success)
+
+    @Slot(str)
+    def setCombatPolicy(self, policy: str) -> None:
+        success, message = self.engine.set_player_combat_policy(policy)
         self._notify(message, success)
 
     @Slot()

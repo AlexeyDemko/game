@@ -45,6 +45,15 @@ class TechniqueMove:
     base_power: int
     qi_cost: int
     unlock_mastery: int = 1
+    cooldown: int = 2
+    roles: List[str] = field(default_factory=lambda: ["attack"])
+    effect_modules: List[str] = field(default_factory=lambda: ["effect.damage"])
+    tells: List[str] = field(default_factory=list)
+    counters: List[str] = field(default_factory=list)
+    produces_tags: List[str] = field(default_factory=list)
+    consumes_tags: List[str] = field(default_factory=list)
+    method_definition_id: str = ""
+    body_part: str = ""
 
     def to_dict(self) -> Dict:
         return {
@@ -53,6 +62,15 @@ class TechniqueMove:
             "base_power": self.base_power,
             "qi_cost": self.qi_cost,
             "unlock_mastery": self.unlock_mastery,
+            "cooldown": self.cooldown,
+            "roles": list(self.roles),
+            "effect_modules": list(self.effect_modules),
+            "tells": list(self.tells),
+            "counters": list(self.counters),
+            "produces_tags": list(self.produces_tags),
+            "consumes_tags": list(self.consumes_tags),
+            "method_definition_id": self.method_definition_id,
+            "body_part": self.body_part,
         }
 
     @classmethod
@@ -63,6 +81,15 @@ class TechniqueMove:
             base_power=int(data.get("base_power", 10)),
             qi_cost=int(data.get("qi_cost", 8)),
             unlock_mastery=int(data.get("unlock_mastery", 1)),
+            cooldown=max(1, int(data.get("cooldown", 2))),
+            roles=list(data.get("roles") or ["attack"]),
+            effect_modules=list(data.get("effect_modules") or ["effect.damage"]),
+            tells=list(data.get("tells") or []),
+            counters=list(data.get("counters") or []),
+            produces_tags=list(data.get("produces_tags") or []),
+            consumes_tags=list(data.get("consumes_tags") or []),
+            method_definition_id=str(data.get("method_definition_id") or ""),
+            body_part=str(data.get("body_part") or ""),
         )
 
 
@@ -399,5 +426,144 @@ def create_starter_techniques() -> List[Technique]:
                 {"mastery": 6, "name": "Fourteenth Motion", "description": "Speed +5%", "speed_bonus": 0.05},
                 {"mastery": 9, "name": "Nothing Blunt Beneath Heaven", "description": "Attack +10%", "attack_bonus": 0.10},
             ],
+        ),
+    ]
+
+
+def _slice_technique(
+    definition_id: str, name: str, path: str, element: str, concept: str,
+    roles: list[str], effects: list[str], tells: list[str], counters: list[str],
+    produces: list[str], consumes: list[str], method_id: str = "", body_part: str = "",
+    power: int = 16, qi: int = 6, cooldown: int = 2,
+) -> Technique:
+    return Technique(
+        definition_id=definition_id,
+        name=name,
+        paths=[path],
+        element=element,
+        concept=concept,
+        philosophy="Authored Reedfall",
+        rarity=ItemRarity.COMMON,
+        origin="An authored Reedfall Basin form with known tells, counters and proof requirements.",
+        creator="Reedfall lineage",
+        drawback=f"Countered by {', '.join(counters)}.",
+        growth_steps=[
+            {"mastery": 3, "name": "Observed Tell", "description": f"May identify {tells[0]} before commitment."},
+            {"mastery": 6, "name": "Conditional Form", "description": f"Changes behavior when {produces[0] if produces else 'its proof'} is present."},
+            {"mastery": 9, "name": "Personal Proof", "description": "Unlocks a lineage-specific consequence rather than a flat bonus."},
+        ],
+        move=TechniqueMove(
+            name=name,
+            description=f"{effects[0].replace('effect.', '').replace('_', ' ').title()}; visible tell: {tells[0]}.",
+            base_power=power,
+            qi_cost=qi,
+            cooldown=cooldown,
+            roles=roles,
+            effect_modules=effects,
+            tells=tells,
+            counters=counters,
+            produces_tags=produces,
+            consumes_tags=consumes,
+            method_definition_id=method_id,
+            body_part=body_part,
+        ),
+    )
+
+
+def create_slice_techniques() -> List[Technique]:
+    """The exact fifteen playable M3 techniques from the vertical slice."""
+    five = "method.five_elements.fragmented"
+    yin = "method.yin_yang.faded_turning"
+    body = "method.precious_body.tarnished"
+    return [
+        _slice_technique(
+            "technique.reedstep", "Reedstep", "Sword", "Wood", "Step",
+            ["movement", "opener"], ["effect.shift_range", "effect.evade"],
+            ["visible reed-footwork"], ["root", "sinew injury", "range lock"],
+            ["mobile"], ["rooted"], power=10, qi=4, cooldown=2,
+        ),
+        _slice_technique(
+            "technique.guarding_breath", "Guarding Breath", "Soul", "Qi", "Breath",
+            ["reaction", "guard"], ["effect.barrier", "effect.spend_qi_reaction"],
+            ["audible held inhale"], ["feint", "qi drain", "delayed hit"],
+            ["guarded"], ["qi"], power=8, qi=5, cooldown=2,
+        ),
+        _slice_technique(
+            "technique.root_listening_pause", "Root-Listening Pause", "Soul", "Earth", "Sense",
+            ["control", "observation"], ["effect.reveal_tell", "effect.delay"],
+            ["palm lowered toward the ground"], ["light-footed feint", "airborne attack"],
+            ["observed"], ["tempo"], power=7, qi=3, cooldown=3,
+        ),
+        _slice_technique(
+            "technique.wood_draw", "Wood Draw", "Soul", "Wood", "Breath",
+            ["setup", "opener"], ["effect.method_draw", "effect.apply_tag"],
+            ["green breath gathering at the fingers"], ["Metal suppression", "terrain denial"],
+            ["growing"], ["wood_reservoir"], five, power=9, qi=4,
+        ),
+        _slice_technique(
+            "technique.ember_relay", "Ember Relay", "Sword", "Fire", "Sword",
+            ["attack", "chain"], ["effect.damage", "effect.convert_tag"],
+            ["a spark follows the Wood trace"], ["Water Mirror", "interrupt"],
+            ["seeded_earth"], ["growing"], five, power=20, qi=7, cooldown=2,
+        ),
+        _slice_technique(
+            "technique.earthen_brace", "Earthen Brace", "Body", "Earth", "Shield",
+            ["guard", "reaction"], ["effect.guard", "effect.resist_displacement"],
+            ["stance sinks before impact"], ["guard break", "Metal Sever"],
+            ["anchored"], ["seeded_earth"], five, power=8, qi=6, cooldown=3,
+        ),
+        _slice_technique(
+            "technique.metal_sever", "Metal Sever", "Sword", "Metal", "Sword",
+            ["attack", "control"], ["effect.damage", "effect.suppress_tag"],
+            ["blade aligns with the opponent's active phase"], ["feint", "Water Mirror"],
+            ["suppression_mark"], ["observed"], five, power=22, qi=8, cooldown=3,
+        ),
+        _slice_technique(
+            "technique.water_mirror", "Water Mirror", "Soul", "Water", "Mirror",
+            ["reaction", "guard"], ["effect.reflect_marked", "effect.barrier"],
+            ["a flat ring of water forms"], ["unmarked strike", "resource drain"],
+            ["reflected"], ["water_reservoir", "observed"], five, power=7, qi=7, cooldown=4,
+        ),
+        _slice_technique(
+            "technique.moon_guard", "Moon Guard", "Soul", "Yin", "Shield",
+            ["guard", "setup"], ["effect.barrier", "effect.store_yin"],
+            ["silver light gathers without heat"], ["bright light", "barrier break"],
+            ["moon_guarded"], ["yin"], yin, power=8, qi=5, cooldown=2,
+        ),
+        _slice_technique(
+            "technique.solar_release", "Solar Release", "Soul", "Yang", "Breath",
+            ["finisher", "attack"], ["effect.damage", "effect.exposed_recovery"],
+            ["the stored pole flashes white-gold"], ["dodge", "Turning Counter"],
+            ["solar_exposed"], ["transitioned", "yang"], yin, power=28, qi=10, cooldown=4,
+        ),
+        _slice_technique(
+            "technique.turning_counter", "Turning Counter", "Soul", "Yin–Yang", "Counter",
+            ["reaction", "control"], ["effect.interrupt", "effect.turn_polarity"],
+            ["breath pauses after an observed heavy tell"], ["feint", "blind"],
+            ["transitioned"], ["observed", "guarded"], yin, power=14, qi=7, cooldown=3,
+        ),
+        _slice_technique(
+            "technique.eclipse_step", "Eclipse Step", "Soul", "Yin", "Step",
+            ["movement", "control"], ["effect.evade", "effect.conceal"],
+            ["the shadow deepens before movement"], ["light source", "root", "range lock"],
+            ["concealed"], ["yin"], yin, power=9, qi=6, cooldown=3,
+        ),
+        _slice_technique(
+            "technique.bent_iron_shoulder", "Bent-Iron Shoulder", "Body", "Metal", "Body",
+            ["attack", "guard"], ["effect.damage", "effect.add_stress"],
+            ["shoulder lowers behind a crooked guard"], ["sidestep", "sinew lock"],
+            ["impact"], ["guarded"], body, "skin", power=18, qi=4, cooldown=2,
+        ),
+        _slice_technique(
+            "technique.mountain_guard", "Mountain Guard", "Body", "Earth", "Shield",
+            ["guard", "reaction"], ["effect.guard", "effect.transfer_stress"],
+            ["feet root and bone takes the line"], ["guard break", "feint", "immobility punish"],
+            ["guarded", "anchored"], ["bone_ready"], body, "bone", power=7, qi=4, cooldown=2,
+        ),
+        _slice_technique(
+            "technique.breaking_step", "Breaking Step", "Body", "Earth", "Step",
+            ["movement", "attack"], ["effect.damage", "effect.guard_break"],
+            ["sinew coils through two heavy steps"], ["root", "sinew injury", "range lock"],
+            ["guard_broken"], ["mobile"], body, "sinew", power=23, qi=6, cooldown=3,
         ),
     ]

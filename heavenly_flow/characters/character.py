@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+import copy
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -47,12 +48,27 @@ class PersonalityTrait(Enum):
 
 @dataclass
 class CultivationState:
-    """Current cultivation realm, sublevel and progress."""
+    """Realm plus the persistent vessel/meridian/foundation state introduced in M3."""
 
     stage: int = 1
     sublevel: int = 1
     progress: float = 0.0
     path: str = "Sword"
+    vessel: Dict[str, float] = field(default_factory=lambda: {
+        "skin": 35.0, "sinew": 35.0, "bone": 35.0, "organs": 35.0, "marrow": 35.0,
+    })
+    meridians: Dict[str, Any] = field(default_factory=lambda: {
+        "opened": [], "blocked": [], "strain_by_id": {}, "topology_id": "",
+    })
+    foundation: Dict[str, Any] = field(default_factory=lambda: {
+        "stability": 30.0, "purity": 30.0, "coherence": 30.0, "grade": "unformed",
+    })
+    qi_pressure: float = 10.0
+    impurities: Dict[str, float] = field(default_factory=dict)
+    conditions: List[Dict[str, Any]] = field(default_factory=list)
+    deviations: List[Dict[str, Any]] = field(default_factory=list)
+    fatigue: float = 0.0
+    breakthrough_plan: Dict[str, Any] = field(default_factory=dict)
 
     def get_stage_name(self) -> str:
         if 1 <= self.stage <= len(CULTIVATION_STAGES):
@@ -84,6 +100,70 @@ class CultivationState:
 
     def set_progress(self, value: float) -> None:
         self.progress = max(0.0, min(100.0, value))
+
+    @property
+    def vessel_readiness(self) -> float:
+        values = [float(self.vessel.get(part, 0.0)) for part in ("skin", "sinew", "bone", "organs", "marrow")]
+        return sum(values) / max(1, len(values))
+
+    @property
+    def meridian_coherence(self) -> float:
+        opened = len(self.meridians.get("opened", []))
+        strain = sum(float(value) for value in self.meridians.get("strain_by_id", {}).values())
+        blocked = len(self.meridians.get("blocked", []))
+        return max(0.0, min(100.0, opened * 14.0 + (20.0 if self.meridians.get("topology_id") else 0.0) - strain * 0.08 - blocked * 12.0))
+
+    def clamp_internal_state(self) -> None:
+        for part in ("skin", "sinew", "bone", "organs", "marrow"):
+            self.vessel[part] = max(0.0, min(100.0, float(self.vessel.get(part, 0.0))))
+        for key in ("stability", "purity", "coherence"):
+            self.foundation[key] = max(0.0, min(100.0, float(self.foundation.get(key, 0.0))))
+        self.qi_pressure = max(0.0, min(100.0, float(self.qi_pressure)))
+        self.fatigue = max(0.0, min(100.0, float(self.fatigue)))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "stage": self.stage, "sublevel": self.sublevel, "progress": self.progress, "path": self.path,
+            "vessel": dict(self.vessel),
+            "meridians": {
+                "opened": list(self.meridians.get("opened", [])),
+                "blocked": list(self.meridians.get("blocked", [])),
+                "strain_by_id": dict(self.meridians.get("strain_by_id", {})),
+                "topology_id": self.meridians.get("topology_id", ""),
+            },
+            "foundation": dict(self.foundation), "qi_pressure": self.qi_pressure,
+            "impurities": dict(self.impurities),
+            "conditions": [dict(row) for row in self.conditions],
+            "deviations": [dict(row) for row in self.deviations],
+            "fatigue": self.fatigue,
+            "breakthrough_plan": dict(self.breakthrough_plan),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CultivationState":
+        state = cls(
+            stage=int(data.get("stage", 1)), sublevel=int(data.get("sublevel", 1)),
+            progress=float(data.get("progress", 0.0)), path=data.get("path", "Sword"),
+            vessel=dict(data.get("vessel", {})) or cls().vessel,
+            meridians=dict(data.get("meridians", {})) or cls().meridians,
+            foundation=dict(data.get("foundation", {})) or cls().foundation,
+            qi_pressure=float(data.get("qi_pressure", 10.0)),
+            impurities=dict(data.get("impurities", {})),
+            conditions=[dict(row) for row in data.get("conditions", [])],
+            deviations=[dict(row) for row in data.get("deviations", [])],
+            fatigue=float(data.get("fatigue", 0.0)),
+            breakthrough_plan=dict(data.get("breakthrough_plan", {})),
+        )
+        # Additive migration for saves made before a body part/field existed.
+        defaults = cls()
+        for key, value in defaults.vessel.items():
+            state.vessel.setdefault(key, value)
+        for key, value in defaults.meridians.items():
+            state.meridians.setdefault(key, copy.deepcopy(value) if hasattr(value, "copy") else value)
+        for key, value in defaults.foundation.items():
+            state.foundation.setdefault(key, value)
+        state.clamp_internal_state()
+        return state
 
     def attempt_breakthrough(self) -> tuple[bool, str]:
         """Deterministic fallback. Normal gameplay uses CultivationSystem."""
@@ -143,6 +223,9 @@ class Character:
     # Iteration 2: techniques are simulation entities shared by Player and NPC.
     techniques: List[Technique] = field(default_factory=list)
     active_technique_ids: List[str] = field(default_factory=list)
+    combat_policy: Dict[str, Any] = field(default_factory=lambda: {
+        "policy": "method_flow", "opener": "", "reaction": "", "movement": "", "core": [],
+    })
 
     cultivation_flow: float = 1.0
     last_cultivation_gain: float = 0.0
@@ -478,6 +561,7 @@ class Character:
             "sublevel": self.cultivation.sublevel,
             "progress": self.cultivation.progress,
             "path": self.cultivation.path,
+            "cultivation_state": self.cultivation.to_dict(),
             "talent": self.talent,
             "luck": self.luck,
             "region_id": self.region_id,
@@ -501,6 +585,7 @@ class Character:
             "goals": list(self.goals),
             "techniques": [technique.to_dict() for technique in self.techniques],
             "active_technique_ids": list(self.active_technique_ids),
+            "combat_policy": copy.deepcopy(self.combat_policy),
             "cultivation_flow": self.cultivation_flow,
             "last_cultivation_gain": self.last_cultivation_gain,
         }
@@ -538,15 +623,19 @@ class Character:
                 for row in data.get("techniques", [])
             ],
             active_technique_ids=list(data.get("active_technique_ids", [])),
+            combat_policy=copy.deepcopy(data.get("combat_policy", {})) or {
+                "policy": "method_flow", "opener": "", "reaction": "", "movement": "", "core": [],
+            },
             cultivation_flow=float(data.get("cultivation_flow", 1.0)),
             last_cultivation_gain=float(data.get("last_cultivation_gain", 0.0)),
         )
-        char.cultivation = CultivationState(
-            stage=data.get("stage", 1),
-            sublevel=data.get("sublevel", 1),
-            progress=data.get("progress", 0.0),
-            path=data.get("path", "Sword"),
-        )
+        cultivation_payload = dict(data.get("cultivation_state", {}) or {})
+        if not cultivation_payload:
+            cultivation_payload = {
+                "stage": data.get("stage", 1), "sublevel": data.get("sublevel", 1),
+                "progress": data.get("progress", 0.0), "path": data.get("path", "Sword"),
+            }
+        char.cultivation = CultivationState.from_dict(cultivation_payload)
         if "personality" in data:
             char.personality_traits = [PersonalityTrait(value) for value in data["personality"]]
         char.goals = list(data.get("goals", []))

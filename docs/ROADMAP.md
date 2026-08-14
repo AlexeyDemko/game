@@ -88,14 +88,16 @@ Feature входит в production только если:
 
 Оценка: 7–11 сессий. Зависимости: M1, M2 effect vocabulary.
 
-- [ ] Vessel, meridians, foundation, injuries/deviation.
-- [ ] Session plan/preview/warning/resolution.
-- [ ] Five Elements, Yin–Yang, Precious Body state machines.
-- [ ] 8 nodes per method with incompatible behavioral choices.
-- [ ] 15 slice combat techniques and stance policy.
-- [ ] Prepared Body→Qi breakthrough and no stat regression.
+- [x] Vessel, meridians, foundation, injuries/deviation.
+- [x] Session plan/preview/warning/resolution.
+- [x] Five Elements, Yin–Yang, Precious Body state machines.
+- [x] 8 nodes per method with incompatible behavioral choices.
+- [x] 15 slice combat techniques and stance policy.
+- [x] Prepared Body→Qi breakthrough and no stat regression.
 
 Готово: three run traces diverge ≥45%; no pure percentage node; methods change route/schedule/social/combat plans.
+
+Статус: выполнено 14 августа 2026. Evidence: `docs/design/baselines/M3_CULTIVATION_METHODS.md`, `heavenly_flow/tests/test_m3_cultivation.py`, `python -m tools.m3_report`.
 
 ### M4 — Resource ecology, ownership and meaningful tasks
 

@@ -23,6 +23,7 @@ ApplicationWindow {
     property var debugStateSafe: gameBridge.debugState || ({})
     property var latestSituationSafe: gameBridge.latestSituation || ({})
     property var pendingCombatSafe: gameBridge.pendingCombat || ({})
+    property var pendingCultivationSafe: (gameBridge.cultivationPlanner && gameBridge.cultivationPlanner.pending) ? gameBridge.cultivationPlanner.pending : ({})
 
     function speedColor(speed) {
         if (speed === "paused") return "#b7485a"
@@ -467,5 +468,13 @@ ApplicationWindow {
         visible: !!window.pendingCombatSafe.incidentId && window.pendingCombatSafe.status === "pending"
         z: 90
         onChoiceSelected: function(choiceId) { gameBridge.respondToCombat(choiceId) }
+    }
+
+    CultivationWarning {
+        anchors.fill: parent
+        warning: window.pendingCultivationSafe
+        visible: window.pendingCultivationSafe.status === "warning"
+        z: 92
+        onResponseSelected: function(responseId) { gameBridge.respondCultivationWarning(responseId) }
     }
 }

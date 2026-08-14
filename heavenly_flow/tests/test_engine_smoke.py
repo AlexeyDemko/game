@@ -5,12 +5,19 @@ from core.engine import GameEngine
 
 
 class EngineSmokeTests(unittest.TestCase):
-    def test_new_world_starts_with_one_disgraced_technique(self):
+    def test_new_world_starts_with_a_disgraced_root_and_playable_stance(self):
         engine = GameEngine()
         try:
             self.assertTrue(engine.initialize(seed="smoke-test", selected_bonuses=[], db_path=":memory:"))
-            self.assertEqual(1, len(engine.player.techniques))
-            self.assertTrue(engine.player.techniques[0].drawback)
+            self.assertEqual(6, len(engine.player.techniques))
+            self.assertEqual(6, len(engine.player.active_technique_ids))
+            self.assertTrue(any(row.drawback and row.definition_id in {
+                "technique.cracked_reed_breathing",
+                "technique.crooked_iron_skin_primer",
+                "technique.thirteen_blunt_edge_motions",
+            } for row in engine.player.techniques))
+            self.assertEqual("method_flow", engine.player.combat_policy["policy"])
+            self.assertTrue(engine.player.combat_policy["opener"])
             self.assertIn(engine.player.cultivation.path, {"Sword", "Body", "Soul"})
         finally:
             engine.shutdown()

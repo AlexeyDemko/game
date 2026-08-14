@@ -311,6 +311,7 @@ flowchart TD
 - DoD: build divergence metrics проходят; major breakthrough never stat-regresses.
 - Риск: три мини-игры; общий session framework, разные rulesets.
 - Не входит: остальные семь method families.
+- Статус: выполнено 14 августа 2026; evidence — `design/baselines/M3_CULTIVATION_METHODS.md`, `heavenly_flow/tests/test_m3_cultivation.py` и `python -m tools.m3_report`.
 
 ### M4 — Resource ecology, stock economy и meaningful work (5–8 сессий)
 

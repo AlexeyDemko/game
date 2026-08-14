@@ -9,7 +9,7 @@ from systems.cultivation_methods import create_starter_methods
 from systems.aftermath import WOUND_DEFINITIONS
 from systems.enemies import ENEMY_ARCHETYPES, ENEMY_MOVES
 from systems.items import ITEMS_DATABASE
-from systems.techniques import create_starter_techniques
+from systems.techniques import create_slice_techniques, create_starter_techniques
 from systems.situation_director import all_situation_specs
 
 
@@ -17,7 +17,7 @@ def build_core_definition_registry() -> DefinitionRegistry:
     registry = DefinitionRegistry()
     for item in ITEMS_DATABASE.values():
         registry.register(DefinitionRecord(item.definition_id))
-    for technique in create_starter_techniques():
+    for technique in [*create_starter_techniques(), *create_slice_techniques()]:
         registry.register(DefinitionRecord(technique.definition_id))
     for method in create_starter_methods():
         registry.register(DefinitionRecord(

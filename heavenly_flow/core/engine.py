@@ -70,7 +70,7 @@ from systems.power_budget import (
     prepared_power_profile,
     threat_forecast,
 )
-from systems.techniques import ProceduralTechniqueFactory, Technique, create_starter_techniques
+from systems.techniques import ProceduralTechniqueFactory, Technique, create_slice_techniques, create_starter_techniques
 from systems.cultivation_methods import random_starter_method
 
 logger = logging.getLogger(__name__)
@@ -132,6 +132,10 @@ class GameEngine:
         self._place_state_versions: dict[str, int] = {}
         self._pending_combat: Optional[CombatIncident] = None
         self._combat_incident_history: list[CombatIncident] = []
+        self._pending_cultivation_session: Optional[dict] = None
+        self._cultivation_session_history: list[dict] = []
+        self._breakthrough_history: list[dict] = []
+        self._session_time_skip = False
         self._pause_tokens: dict[str, str] = {}
         self._law_records: list[dict] = []
 
@@ -174,6 +178,10 @@ class GameEngine:
             self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
             self._pending_combat = None
             self._combat_incident_history = []
+            self._pending_cultivation_session = None
+            self._cultivation_session_history = []
+            self._breakthrough_history = []
+            self._session_time_skip = False
             self._pause_tokens = {}
             self._law_records = []
 
@@ -221,15 +229,36 @@ class GameEngine:
         player.debug_immortal = self.debug_immortal
         self._apply_player_bonuses(player, selected_bonuses)
 
+        player.cultivation_method = random_starter_method()
+        method_path = {
+            "method.five_elements.fragmented": "Sword",
+            "method.yin_yang.faded_turning": "Soul",
+            "method.precious_body.tarnished": "Body",
+        }[player.cultivation_method.definition_id]
+        player.cultivation.path = method_path
         starter_pool = create_starter_techniques()
         preferred_path = getattr(player, "preferred_path", "")
         if preferred_path:
             starter = next((row for row in starter_pool if preferred_path in row.paths), random.choice(starter_pool))
         else:
-            starter = random.choice(starter_pool)
-            player.cultivation.path = starter.paths[0]
+            starter = next(row for row in starter_pool if method_path in row.paths)
         player.add_technique(starter, auto_activate=True)
-        player.cultivation_method = random_starter_method()
+
+        # M3 exposes one complete, testable stance vocabulary at the start. The
+        # forms are damaged basin fragments at mastery one; finding teachers and
+        # mastery proofs remains future progression rather than hidden content.
+        slice_by_id = {row.definition_id: row for row in create_slice_techniques()}
+        family_ids = list(player.cultivation_method.definition.combat_technique_ids)
+        universal_ids = [
+            "technique.reedstep", "technique.guarding_breath", "technique.root_listening_pause",
+        ]
+        for technique_id in [*family_ids, *universal_ids]:
+            if len(player.techniques) >= 6:
+                break
+            technique = slice_by_id.get(technique_id)
+            if technique:
+                player.add_technique(technique, auto_activate=True)
+        self._configure_default_stance(player)
 
         if self.world and getattr(self.world, "places", None):
             starting_place = next(
@@ -253,6 +282,20 @@ class GameEngine:
             starter.record_history(self.current_tick, "acquired", owner=player.name, detail="starting possession")
             player.add_item(starter)
         return player
+
+    @staticmethod
+    def _configure_default_stance(character) -> None:
+        active = character.get_active_techniques()
+        def first_with(role: str):
+            return next((row.technique_id for row in active if row.move and role in row.move.roles), "")
+        reserved = {first_with("opener"), first_with("reaction"), first_with("movement")}
+        character.combat_policy = {
+            "policy": "method_flow",
+            "opener": first_with("opener") or (active[0].technique_id if active else ""),
+            "reaction": first_with("reaction"),
+            "movement": first_with("movement"),
+            "core": [row.technique_id for row in active if row.technique_id not in reserved][:3],
+        }
 
     def _apply_player_bonuses(self, player: "Player", bonuses: list) -> None:
         bonus_effects = {
@@ -443,10 +486,11 @@ class GameEngine:
                     current_region = region
                     qi_density = region.qi_density
                     context.update({
-                        "region_name": region.name,
-                        "region_stable_id": region.stable_id,
-                        "qi_density": region.qi_density,
-                        "danger": region.danger_level,
+                    "region_name": region.name,
+                    "region_stable_id": region.stable_id,
+                    "qi_density": region.qi_density,
+                    "danger": region.danger_level,
+                    "region_element": region.element,
                     })
                     break
 
@@ -539,12 +583,16 @@ class GameEngine:
                     "place_name": place.name,
                     "place_kind": place.kind,
                     "place_tags": list(place.tags),
+                    "services": list(place.services),
                     "law_level": place.law_level,
                     "security": place.security,
                     "witness_ids": witness_ids,
                     "witness_policy": place.witness_policy,
                     "controller_stable_id": controller.get("stable_id") if controller else "",
                     "situation_sources": sources,
+                    "hour": self.game_time.get("hour", 0),
+                    "witness_count": len(witness_ids),
+                    "place_known": bool(place.discovered),
                 })
                 if controller:
                     context["sect"] = controller["name"]
@@ -704,7 +752,15 @@ class GameEngine:
     def _process_simulation(self, tick: int) -> None:
         from core.config import LAYER_INTERVALS
 
+        if self._session_time_skip:
+            # An atomic cultivation session still ages bodies and advances
+            # demographic state, but it cannot generate a second player action
+            # in the middle of its own command.
+            self._tick_lifecycle(tick)
+            return
         if self._pending_combat is not None:
+            return
+        if self._pending_cultivation_session is not None:
             return
         self._tick_lifecycle(tick)
         self._advance_player_travel(tick)
@@ -724,6 +780,8 @@ class GameEngine:
             qi_density, event_context = self._get_player_region_context()
             self._process_player_activity(tick, qi_density, event_context)
             if self.debug_auto_breakthrough and self.player.cultivation.can_breakthrough():
+                if self.player.cultivation.is_major_breakthrough and not self.player.cultivation.breakthrough_plan:
+                    self.prepare_player_breakthrough("balanced")
                 self.attempt_player_breakthrough(use_item=True)
             self._maybe_player_npc_encounter(tick)
 
@@ -1090,6 +1148,15 @@ class GameEngine:
             move = technique.move
             if not move or technique.mastery < move.unlock_mastery:
                 continue
+            wound_ids = {str(row.get("definition_id", "")) for row in character.wounds}
+            disabled = (
+                move.body_part == "sinew" and "wound.broken_sinew" in wound_ids
+            ) or (
+                move.body_part in {"bone", "skin"}
+                and bool(wound_ids.intersection({"wound.cracked_rib", "wound.blood_loss"}))
+            )
+            if disabled:
+                continue
             try:
                 skill_id = int(technique.technique_id[:7], 16)
             except ValueError:
@@ -1100,8 +1167,16 @@ class GameEngine:
                 description=move.description,
                 base_power=move.base_power,
                 qi_cost=max(1, round(move.qi_cost * (1.0 - min(0.55, qi_efficiency)))),
-                cooldown=2,
+                cooldown=move.cooldown,
                 mastery=technique.mastery * 10,
+                definition_id=technique.definition_id,
+                instance_id=technique.technique_id,
+                roles=list(move.roles),
+                effect_modules=list(move.effect_modules),
+                tells=list(move.tells),
+                counters=list(move.counters),
+                produces_tags=list(move.produces_tags),
+                consumes_tags=list(move.consumes_tags),
             ))
         return skills
 
@@ -1138,6 +1213,17 @@ class GameEngine:
         combatant.surrender_threshold = 0.14
         combatant.prepared_power = character_power_profile(character).prepared_budget
         combatant.definition_id = getattr(character, "stable_id", "")
+        combatant.combat_policy = dict(getattr(character, "combat_policy", {}))
+        method = getattr(character, "cultivation_method", None)
+        if method:
+            if method.definition_id == "method.five_elements.fragmented":
+                combatant.status_tags.update({"wood_reservoir", "water_reservoir"})
+            elif method.definition_id == "method.yin_yang.faded_turning":
+                combatant.status_tags.update({"yin", "yang"})
+                if method.state.get("transition_count", 0):
+                    combatant.status_tags.add("transitioned")
+            elif method.definition_id == "method.precious_body.tarnished":
+                combatant.status_tags.update({"bone_ready", "mobile", "guarded"})
         return combatant
 
     def _beast_combatant(self, definition_id: str, population_id: str = ""):
@@ -2211,6 +2297,141 @@ class GameEngine:
         self.add_event("method_refinement", f"☯ {self.player.name} refined {method.name}: node {method.refinements}/{method.max_refinements} opened.", {"method": method.to_dict()})
         return True, f"Refinement succeeded. Cultivation multiplier is now ×{method.cultivation_multiplier:.3f}."
 
+    # ------------------------------------------------------------------
+    # M3 cultivation sessions, nodes and prepared breakthroughs
+    # ------------------------------------------------------------------
+    def _cultivation_context(self) -> dict:
+        _qi, context = self._get_player_region_context()
+        method = self.player.cultivation_method if self.player else None
+        if method and self.player:
+            item = self.player.inventory.get_item(method.resource_name)
+            context["method_resource_owned"] = item.quantity if item else 0
+        return context
+
+    def preview_cultivation_session(self, plan: dict) -> dict:
+        if not self.player or not self.player.cultivation_method:
+            return {"eligible": False, "reasons": ["No living cultivator with a primary method."]}
+        return self.cultivation_system.preview_session(
+            self.player, self.player.cultivation_method, dict(plan or {}), self._cultivation_context(),
+        )
+
+    def get_pending_cultivation_session(self) -> dict:
+        pending = self._pending_cultivation_session
+        if not pending:
+            return {}
+        return {
+            **dict(pending["preview"]),
+            "status": "warning",
+            "responses": [
+                {"id": "continue", "label": "Continue", "description": "Accept the displayed load and full outcome range."},
+                {"id": "reduce", "label": "Reduce load", "description": "Use about half the hours, gain and risk."},
+                {"id": "stop", "label": "Stop safely", "description": "End before state or time changes."},
+            ],
+        }
+
+    def get_cultivation_session_history(self, limit: int = 30) -> list[dict]:
+        return list(self._cultivation_session_history[-max(1, int(limit)):])
+
+    def start_cultivation_session(self, plan: dict) -> tuple[bool, str, dict]:
+        if not self.player or not self.player.is_alive or not self.player.cultivation_method:
+            return False, "No living cultivator can begin a session.", {}
+        if self._pending_combat or self._pending_cultivation_session or self._rebirth_pending:
+            return False, "Resolve the current important decision first.", {}
+        if self._player_travel:
+            return False, "A cultivation session cannot begin during travel.", {}
+        preview = self.preview_cultivation_session(plan)
+        if not preview.get("eligible"):
+            return False, "; ".join(preview.get("reasons", [])), preview
+        pending = {
+            "preview": preview,
+            "pauseToken": f"cultivation:{preview['planId']}",
+            "previousSpeed": self.time_system.speed.value,
+        }
+        self._pending_cultivation_session = pending
+        if preview.get("warningRequired"):
+            self._acquire_pause_token(pending["pauseToken"], pending["previousSpeed"])
+            return True, f"{preview['riskTier'].title()} risk warning: choose whether to continue, reduce load or stop.", self.get_pending_cultivation_session()
+        result = self._finish_cultivation_session("continue")
+        return bool(result.get("success")), result.get("summary", "Session resolved."), result
+
+    def respond_to_cultivation_warning(self, response: str) -> tuple[bool, str, dict]:
+        if not self._pending_cultivation_session:
+            return False, "No cultivation warning awaits a response.", {}
+        if response not in {"continue", "reduce", "stop"}:
+            return False, "Unknown cultivation warning response.", self.get_pending_cultivation_session()
+        result = self._finish_cultivation_session(response)
+        return bool(result.get("success")), result.get("summary", "Session resolved."), result
+
+    def _finish_cultivation_session(self, response: str) -> dict:
+        pending = self._pending_cultivation_session
+        if not pending or not self.player or not self.player.cultivation_method:
+            return {"success": False, "status": "rejected", "summary": "No pending cultivation session."}
+        preview = pending["preview"]
+        method = self.player.cultivation_method
+        if preview.get("actionId") == "infuse" and response != "stop":
+            if not self.player.inventory.remove_item(method.resource_name, method.resource_per_refinement):
+                self._pending_cultivation_session = None
+                if pending["pauseToken"] in self._pause_tokens:
+                    self._release_pause_token(pending["pauseToken"])
+                return {"success": False, "status": "rejected", "summary": f"Requires {method.resource_name} for infusion."}
+        with self.domain_scope("command.cultivation_session"):
+            result = self.cultivation_system.resolve_session(
+                self.player, method, preview,
+                self.rng_streams.stream(f"cultivation.session.{preview['planId']}"),
+                response=response,
+            )
+        if result.get("status") not in {"stopped", "rejected"}:
+            hours = max(0, round(float(result.get("record", {}).get("hours", 0))))
+            self._session_time_skip = True
+            try:
+                for _ in range(hours):
+                    self.time_system.advance_tick()
+            finally:
+                self._session_time_skip = False
+            record = dict(result.get("record", {}))
+            record["completedTick"] = self.current_tick
+            self._cultivation_session_history.append(record)
+            self._cultivation_session_history = self._cultivation_session_history[-40:]
+            self.add_event(
+                "cultivation_session",
+                "☯ " + result.get("summary", "Cultivation session completed."),
+                {"session": record, "method": method.definition_id},
+            )
+        self._pending_cultivation_session = None
+        if pending["pauseToken"] in self._pause_tokens:
+            self._release_pause_token(pending["pauseToken"])
+        return result
+
+    def choose_cultivation_method_node(self, node_id: str, option_id: str) -> tuple[bool, str]:
+        method = self.player.cultivation_method if self.player else None
+        if not method:
+            return False, "No primary cultivation method is known."
+        success, message = method.choose_node(str(node_id), str(option_id))
+        if success:
+            self.add_event(
+                "method_node",
+                f"◆ {self.player.name} committed to {message}",
+                {"method": method.definition_id, "node_id": node_id, "option_id": option_id},
+            )
+        return success, message
+
+    def preview_player_breakthrough(self, approach: str = "balanced") -> dict:
+        if not self.player or not self.player.cultivation_method:
+            return {"eligible": False, "requirements": []}
+        return self.cultivation_system.preview_breakthrough(
+            self.player, self.player.cultivation_method, approach, self._cultivation_context(),
+        )
+
+    def prepare_player_breakthrough(self, approach: str = "balanced") -> tuple[bool, str, dict]:
+        if not self.player or not self.player.cultivation_method:
+            return False, "No primary cultivation method is known.", {}
+        success, preview, message = self.cultivation_system.prepare_breakthrough(
+            self.player, self.player.cultivation_method, approach, self._cultivation_context(),
+        )
+        if success:
+            self.add_event("breakthrough_plan", f"◇ {message}", {"plan": preview})
+        return success, message, preview
+
     def archive_npc(self, npc_id: int, archived: bool = True) -> bool:
         if not self.player or int(npc_id) not in self._known_npc_ids:
             return False
@@ -2234,24 +2455,41 @@ class GameEngine:
         if self._last_breakthrough_ready_state == state:
             return
         self._last_breakthrough_ready_state = state
-        chance = self.cultivation_system.get_breakthrough_chance(self.player)
+        preview = self.preview_player_breakthrough("balanced")
+        chance = (
+            (float(preview.get("successMin", 0)) + float(preview.get("successMax", 0))) / 200.0
+            if cult.is_major_breakthrough else self.cultivation_system.get_breakthrough_chance(self.player)
+        )
         self.add_event(
             "breakthrough_ready",
-            f"✨ {self.player.name} is ready to break through to {cult.get_next_stage_name()} (prepared chance {chance * 100:.0f}%).",
-            {"character_id": self.player.id, "next": cult.get_next_stage_name()},
+            f"✨ {self.player.name} reached the {cult.get_next_stage_name()} bottleneck. Inspect the preparation dossier ({chance * 100:.0f}% balanced estimate).",
+            {"character_id": self.player.id, "next": cult.get_next_stage_name(), "preview": preview},
         )
 
     def attempt_player_breakthrough(self, use_item: bool = True) -> tuple[bool, str]:
         if not self.player:
             return False, "Player is not initialized"
-        success, message = self.player.attempt_breakthrough(self.cultivation_system, use_items=use_item)
+        if self.player.cultivation.is_major_breakthrough:
+            success, message, outcome = self.cultivation_system.attempt_prepared_breakthrough(
+                self.player,
+                self.player.cultivation_method,
+                self._cultivation_context(),
+                self.rng_streams.stream("cultivation.breakthrough"),
+            )
+            if outcome:
+                outcome["tick"] = self.current_tick
+                self._breakthrough_history.append(outcome)
+                self._breakthrough_history = self._breakthrough_history[-20:]
+        else:
+            success, message = self.player.attempt_breakthrough(self.cultivation_system, use_items=use_item)
+            outcome = {}
         if success:
             self.player.record_life_stat("breakthroughs")
         self._last_breakthrough_ready_state = None
         self.add_event(
             "breakthrough" if success else "breakthrough_fail",
             ("✅ " if success else "❌ ") + message,
-            {"character_id": self.player.id, "stage": self.player.cultivation.stage, "sublevel": self.player.cultivation.sublevel, "success": success},
+            {"character_id": self.player.id, "stage": self.player.cultivation.stage, "sublevel": self.player.cultivation.sublevel, "success": success, "outcome": outcome},
         )
         return success, message
 
@@ -2304,6 +2542,7 @@ class GameEngine:
             return False, "Player is not initialized."
         success, message = self.player.activate_technique(technique_id)
         if success:
+            self._configure_default_stance(self.player)
             self.add_event("technique", f"☯ {self.player.name}: {message}", {"technique_id": technique_id})
         return success, message
 
@@ -2312,8 +2551,19 @@ class GameEngine:
             return False, "Player is not initialized."
         success, message = self.player.deactivate_technique(technique_id)
         if success:
+            self._configure_default_stance(self.player)
             self.add_event("technique", f"☯ {self.player.name}: {message}", {"technique_id": technique_id})
         return success, message
+
+    def set_player_combat_policy(self, policy: str) -> tuple[bool, str]:
+        if not self.player:
+            return False, "Player is not initialized."
+        if policy not in {"method_flow", "balanced", "guarded", "aggressive"}:
+            return False, "Unknown stance policy."
+        self.player.combat_policy["policy"] = policy
+        if self.player.cultivation_method:
+            self.player.cultivation_method.stance_policy = policy
+        return True, f"Combat policy changed to {policy.replace('_', ' ').title()}."
 
     def equip_player_item(self, item_name: str) -> tuple[bool, str]:
         if not self.player:

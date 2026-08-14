@@ -46,7 +46,8 @@ EVENT_CHAIN_MAX_DEPTH = 4
 # Readability / inventory / techniques.
 CHRONICLE_VISIBLE_EVENTS = 50
 PLAYER_INVENTORY_SLOTS = 100
-ACTIVE_TECHNIQUE_SLOTS = 3
+# M3 stance: opener + three core actions + reaction + movement.
+ACTIVE_TECHNIQUE_SLOTS = 6
 
 # Combat pacing. NPCs should fight sometimes, not every few hours.
 NPC_AMBIENT_COMBAT_CHANCE = 0.010
