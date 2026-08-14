@@ -84,6 +84,27 @@ class NPC(Character):
         self.fate_color = "#7b879d"
         self.destiny_saves = 0
         self.destiny_note = "An ordinary thread in the river of fate."
+        # M5 domain state.  NpcIntentSystem fills these with authored or
+        # procedural profiles; defaults keep isolated NPC tests compatible.
+        self.authored_core_id = ""
+        self.narrative_role = "wandering cultivator"
+        self.narrative_role_ru = "странствующий культиватор"
+        self.primary_scripture: Dict[str, Any] = {}
+        self.needs: Dict[str, float] = {}
+        self.risk_tolerance = 0.45
+        self.beliefs: List[Dict[str, Any]] = []
+        self.relationship_memories: List[Dict[str, Any]] = []
+        self.obligations: List[Dict[str, Any]] = []
+        self.current_task: Dict[str, Any] = {}
+        self.travel_state: Dict[str, Any] = {}
+        self.journey_history: List[Dict[str, Any]] = []
+        self.task_history: List[Dict[str, Any]] = []
+        self.simulation_tier = "background"
+        self.next_plan_tick = 0
+        self.schedule: Dict[str, str] = {}
+        self.planner_explanation = ""
+        self.intent_confidence = 0.0
+        self.owned_resource_ids: List[str] = []
         self.assign_fate_profile()
     
     def assign_fate_profile(self, force_fated: bool = False) -> None:
@@ -608,5 +629,22 @@ class NPC(Character):
             'fate_color': self.fate_color,
             'destiny_saves': self.destiny_saves,
             'destiny_note': self.destiny_note,
+            'authored_core_id': self.authored_core_id,
+            'narrative_role': self.narrative_role,
+            'narrative_role_ru': self.narrative_role_ru,
+            'primary_scripture': dict(self.primary_scripture),
+            'needs': dict(self.needs),
+            'risk_tolerance': self.risk_tolerance,
+            'beliefs': [dict(row) for row in self.beliefs],
+            'current_task': dict(self.current_task),
+            'travel_state': dict(self.travel_state),
+            'journey_history': [dict(row) for row in self.journey_history],
+            'task_history': [dict(row) for row in self.task_history],
+            'simulation_tier': self.simulation_tier,
+            'next_plan_tick': self.next_plan_tick,
+            'schedule': dict(self.schedule),
+            'planner_explanation': self.planner_explanation,
+            'intent_confidence': self.intent_confidence,
+            'owned_resource_ids': list(self.owned_resource_ids),
         })
         return data

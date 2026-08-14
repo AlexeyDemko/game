@@ -76,7 +76,7 @@ Item {
                     delegate: Rectangle {
                         required property var modelData
                         width: npcList.width
-                        height: 92
+                        height: 108
                         radius: 10
                         color: mouse.containsMouse ? "#203554" : "#122039"
                         border.color: modelData.tracked ? "#d6af59" : (modelData.fateColor || "#263b5e")
@@ -107,6 +107,11 @@ Item {
                                 Text { text: modelData.realm + " Lv " + modelData.level + "  •  " + modelData.region; color: "#8897b3"; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
                                 Text { text: "Age " + Number(modelData.age || 0).toFixed(1) + " / " + Number(modelData.lifespan || 0).toFixed(0) + "  •  Talent " + modelData.talent + "  •  Luck " + modelData.luck; color: "#62728f"; font.pixelSize: 8 }
                                 Text { text: (modelData.relationship || "neutral") + "  " + (modelData.relationshipValue >= 0 ? "+" : "") + modelData.relationshipValue; color: modelData.relationshipValue < -20 ? "#db7888" : (modelData.relationshipValue > 25 ? "#68cba8" : "#6d7d99"); font.pixelSize: 8 }
+                                Text {
+                                    text: (modelData.travelling ? "➜ " : "• ") + (modelData.intent || "No observed intent") + (modelData.travelling ? "  ·  ETA " + modelData.eta + "h" : "")
+                                    color: modelData.travelling ? "#d8b968" : "#7f91ad"; font.pixelSize: 8
+                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                }
                             }
                         }
 
@@ -189,6 +194,40 @@ Item {
                 Text { visible: !!gameBridge.selectedNpc.name; text: "Goals: " + (gameBridge.selectedNpc.goals || "Unknown"); color: "#8f9db5"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 Text { visible: !!gameBridge.selectedNpc.memories && gameBridge.selectedNpc.memories !== "None yet"; text: "Memories with this incarnation: " + gameBridge.selectedNpc.memories; color: "#b18d9e"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 Text { visible: gameBridge.selectedNpc.alive === false && !!gameBridge.selectedNpc.deathCause; text: "☠ End: " + gameBridge.selectedNpc.deathCause; color: "#d48191"; font.pixelSize: 10; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+
+                Rectangle {
+                    visible: !!gameBridge.selectedNpc.name && gameBridge.selectedNpc.alive !== false
+                    Layout.fillWidth: true; Layout.preferredHeight: gameBridge.selectedNpc.travelling ? 138 : 118
+                    radius: 10; color: "#101f34"; border.color: gameBridge.selectedNpc.travelling ? "#79653e" : "#2c4565"
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 11; spacing: 4
+                        RowLayout { Layout.fillWidth: true
+                            Text { text: "CURRENT INTENT"; color: "#62cfaa"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.0 }
+                            Text { text: gameBridge.selectedNpc.lod || "known"; color: "#71839e"; font.pixelSize: 8 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round(Number(gameBridge.selectedNpc.intentConfidence || 0) * 100) + "% · " + (gameBridge.selectedNpc.intentSource || "unknown source"); color: "#a39370"; font.pixelSize: 8 }
+                        }
+                        Text { text: gameBridge.selectedNpc.intent || "No current plan"; color: "#e0e7f1"; font.pixelSize: 11; font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Text { text: gameBridge.selectedNpc.intentWhy || ""; color: "#8393ac"; font.pixelSize: 8; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                        RowLayout {
+                            visible: gameBridge.selectedNpc.travelling === true; Layout.fillWidth: true
+                            Text { text: ((gameBridge.selectedNpc.journey || ({})).origin || "?") + "  →  " + ((gameBridge.selectedNpc.journey || ({})).destination || "?"); color: "#d5bd78"; font.pixelSize: 9; Layout.fillWidth: true; elide: Text.ElideRight }
+                            Text { text: Number((gameBridge.selectedNpc.journey || ({})).progress || 0).toFixed(0) + "% · ETA " + ((gameBridge.selectedNpc.journey || ({})).eta || 0) + "h"; color: "#d5bd78"; font.family: "Consolas"; font.pixelSize: 9 }
+                        }
+                        RowLayout { Layout.fillWidth: true; spacing: 12
+                            Text { text: "Trust " + ((gameBridge.selectedNpc.relationshipAxes || ({})).trust || 0); color: "#71bca8"; font.pixelSize: 8 }
+                            Text { text: "Affection " + ((gameBridge.selectedNpc.relationshipAxes || ({})).affection || 0); color: "#bd8fa0"; font.pixelSize: 8 }
+                            Text { text: "Respect " + ((gameBridge.selectedNpc.relationshipAxes || ({})).respect || 0); color: "#86aace"; font.pixelSize: 8 }
+                            Text { text: "Fear " + ((gameBridge.selectedNpc.relationshipAxes || ({})).fear || 0); color: "#c17888"; font.pixelSize: 8 }
+                            Text { text: "Obligation " + ((gameBridge.selectedNpc.relationshipAxes || ({})).obligation || 0); color: "#d1b267"; font.pixelSize: 8 }
+                            Item { Layout.fillWidth: true }
+                        }
+                        Text {
+                            text: "Primary scripture: " + ((gameBridge.selectedNpc.scripture || ({})).name || "unknown") + " · " + ((gameBridge.selectedNpc.scripture || ({})).grade || "unknown") + " · ceiling " + ((gameBridge.selectedNpc.scripture || ({})).realmCeiling || "unknown")
+                            color: "#867fa6"; font.pixelSize: 8; Layout.fillWidth: true; elide: Text.ElideRight
+                        }
+                    }
+                }
 
                 RowLayout {
                     Layout.fillWidth: true

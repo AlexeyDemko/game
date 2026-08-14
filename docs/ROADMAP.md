@@ -127,14 +127,18 @@ Feature входит в production только если:
 
 Оценка: 6–10 сессий. Зависимости: M1, M4.
 
-- [ ] Need/goal/task planner, risk estimate and schedule.
-- [ ] Physical place presence and travel state machine.
-- [ ] Knowledge/belief provenance; no omniscient revenge.
-- [ ] Relationship axes, memories and obligations.
-- [ ] Background/Known/Tracked/Fated LOD.
-- [ ] Ten significant Reedfall NPC cores.
+- [x] Need/goal/task planner, risk estimate and schedule.
+- [x] Physical place presence and travel state machine.
+- [x] Knowledge/belief provenance; no omniscient revenge.
+- [x] Relationship axes, memories and obligations.
+- [x] Background/Known/Tracked/Fated LOD.
+- [x] Ten significant Reedfall NPC cores.
+
+Cross-cutting correction: current Five Elements/Yin–Yang/Precious Body are mechanical families, not three globally unique techniques. The player starts with one damaged low-grade primary scripture with a real realm ceiling. M5 NPC cores receive believable access to different scripture grades and knowledge/rumors about better inheritances; acquisition and replacement are implemented through M7–M8 stories, sect access and dangerous places.
 
 Готово: every NPC journey has origin/destination/intent/duration/arrival result; ≥80% testers explain tracked actions.
+
+Статус: выполнено 15 августа 2026. Evidence: `docs/design/baselines/M5_NPC_INTENT.md`, `heavenly_flow/tests/test_m5_npc_intent.py`, `python -m tools.m5_report`.
 
 ### M6 — Versioned save and multi-life continuity
 
@@ -157,6 +161,7 @@ Feature входит в production только если:
 - [ ] Internal factions and cause-driven conflict/succession.
 - [ ] Story beats with procedural casting, timeout/death continuation and persistent flags.
 - [ ] Borrowed Breath, Promised Dose, Green Water/Iron Root and Reed Breach chains.
+- [ ] Scripture Hall access, teacher compatibility and the first safe replacement/restoration route for a primary cultivation scripture.
 
 Готово: sect transforms in ≥2 ways and story continues without player; membership has opportunity cost.
 
@@ -172,6 +177,7 @@ Feature входит в production только если:
 - [ ] Regional climax with political + method actions and failure continuation.
 - [ ] First death/epitaph/legacy/world skip/second-life variation.
 - [ ] Causal Chronicle and complete battle/session/task information direction.
+- [ ] 3 damaged starter scriptures, 3 attainable mortal/spirit-grade scriptures and 2 high-grade inheritance trails with explicit owners, provenance, ceilings and non-gacha acquisition arcs.
 
 Готово: all seven proof statements, 1h/10h/two-life tests and content ceilings pass.
 
@@ -190,7 +196,7 @@ Feature входит в production только если:
 
 ### M10 — Expansion gates, not automatic backlog
 
-- [ ] Add methods 4–6 only after method divergence proof.
+- [ ] Add method families 4–6 only after method divergence proof; expand to 18 authored primary scriptures across existing families only after scripture-hunt and replacement tests pass.
 - [ ] Expand crafting only after voluntary preparation use.
 - [ ] Add companion/romance only after remembered-NPC gate.
 - [ ] Add festivals/tournaments only after calendar/Event Director stability.

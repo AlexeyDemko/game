@@ -74,6 +74,7 @@ from systems.techniques import ProceduralTechniqueFactory, Technique, create_sta
 from systems.cultivation_methods import random_starter_method
 from systems.economy import EconomySystem, RESOURCE_DEFINITIONS
 from systems.tasks import TaskSystem
+from systems.npc_intent import NpcIntentSystem
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,7 @@ class GameEngine:
         self.event_chain_system = EventChainSystem(self.random_events)
         self.situation_director = SituationDirector(self.rng_streams.stream("director.schedule"))
         self.relationship_manager = RelationshipManager()
+        self.npc_intent_system = NpcIntentSystem()
         self.combat_system = CombatSystem(self.rng_streams.stream("combat.resolution"))
 
         self.database = None
@@ -207,6 +209,13 @@ class GameEngine:
                 self.player = self._create_player(self._persistent_bonuses)
                 self._initialize_places_and_quests(reset_economy=True)
                 self.gacha_system.initialize_clock(self.current_tick)
+                self.npc_intent_system.initialize_world(self.world, self, tick=self.current_tick)
+                # People physically sharing the starting place are known by
+                # sight. Other significant lives remain discoverable.
+                self._known_npc_ids.update(
+                    npc.id for npc in self.world.npcs
+                    if npc.is_alive and npc.current_place_id == self.player.current_place_id
+                )
                 self._initialize_npc_timelines()
 
             logger.info("World generated: %s", self.world.name)
@@ -621,6 +630,8 @@ class GameEngine:
         return list(self._world_incidents)
 
     def _initialize_new_npc(self, npc) -> None:
+        if self.world:
+            self.npc_intent_system.initialize_npc(npc, self.world, tick=self.current_tick)
         self.add_npc_event(
             npc.id,
             "life_beginning",
@@ -696,6 +707,12 @@ class GameEngine:
             self._record_world_incident("destiny_escape", npc.region_id, f"{npc.name} escaped death", {"npc_id": npc.id})
             return False
         npc.die(cause=cause, tick=self.current_tick, killer_id=getattr(killer, "id", None))
+        observers: list[int] = []
+        if killer is not None and self.world:
+            observers = self.npc_intent_system.publish_observed_fact(
+                self.world, "killed_by", npc.id, int(killer.id), npc.current_place_id,
+                self.current_tick, f"death:{npc.id}:{self.current_tick}",
+            )
         npc.death_record["relationships"] = self._relationship_legacy(npc.id)
         npc.death_record["items"] = [item.name for item in list(npc.inventory)[:6]]
         self.add_npc_event(
@@ -710,7 +727,12 @@ class GameEngine:
             self._seed_revenge(npc, killer)
             for rel in self.relationship_manager.get_all_relationships_for(npc.id):
                 other_id = rel.char_a_id if rel.char_b_id == npc.id else rel.char_b_id
-                if other_id != getattr(killer, "id", None):
+                witness = self.get_npc_by_id(other_id)
+                knows_killer = bool(
+                    witness and self.npc_intent_system.knows(witness, "killed_by", npc.id)
+                    and self.npc_intent_system.belief(witness, "killed_by", npc.id).get("value") == int(killer.id)
+                )
+                if other_id != getattr(killer, "id", None) and (other_id in observers or knows_killer):
                     try:
                         self.relationship_manager.modify_relationship(other_id, int(killer.id), "murder", -18)
                     except Exception:
@@ -1772,13 +1794,18 @@ class GameEngine:
         for npc in self.world.npcs:
             if not npc.is_alive or npc.id in {dead_character.id, getattr(killer, "id", None)}:
                 continue
-            if dead_character.id in getattr(npc, "known_allies", []):
+            belief = self.npc_intent_system.belief(npc, "killed_by", dead_character.id)
+            knows_killer = bool(
+                belief and float(belief.get("confidence", 0.0)) >= 0.55
+                and belief.get("value") == int(killer.id)
+            )
+            if dead_character.id in getattr(npc, "known_allies", []) and knows_killer:
                 npc.add_threat(int(killer.id))
                 self.add_npc_event(
                     npc.id,
                     "revenge_seed",
-                    f"{npc.name} learned that {killer.name} killed {dead_character.name} and swore to remember it.",
-                    {"victim_id": dead_character.id, "killer_id": killer.id},
+                    f"{npc.name} accepted sourced word that {killer.name} killed {dead_character.name} and swore to remember it.",
+                    {"victim_id": dead_character.id, "killer_id": killer.id, "belief": dict(belief)},
                 )
 
     def resolve_npc_combat(self, attacker) -> list[dict]:

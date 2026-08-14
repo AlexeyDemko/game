@@ -43,21 +43,21 @@ Item {
                     spacing: 18
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Text { text: root.method.name || "No primary method"; color: "#e6d08c"; font.pixelSize: 21; font.weight: Font.DemiBold }
+                        Text { text: root.method.name || (gameBridge.language === "ru" ? "Нет главного писания" : "No primary method"); color: "#e6d08c"; font.pixelSize: 21; font.weight: Font.DemiBold }
                         Text { text: (root.method.grade || "") + "  •  " + (root.method.archetype || ""); color: "#79d5b0"; font.pixelSize: 11; font.bold: true }
                         Text { text: root.method.principle || ""; color: "#c4cede"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        Text { text: "INCOMPLETE SCRIPTURE  —  " + (root.method.flaw || ""); color: "#d796a9"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
-                        Text { text: "BENEFICIAL EXCEPTION  —  " + (root.primaryFlaw.exception || "None understood yet"); color: "#70cfa9"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
-                        Text { text: "PRICE  —  " + (root.primaryFlaw.cost || "Unknown"); color: "#c7808d"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
+                        Text { text: (gameBridge.language === "ru" ? "НЕПОЛНОЕ ПИСАНИЕ  —  " : "INCOMPLETE SCRIPTURE  —  ") + (root.method.flaw || ""); color: "#d796a9"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 3; elide: Text.ElideRight }
+                        Text { text: (gameBridge.language === "ru" ? "СКРЫТАЯ ПОЛЬЗА  —  " : "BENEFICIAL EXCEPTION  —  ") + (root.primaryFlaw.exception || (gameBridge.language === "ru" ? "Пока не постигнута" : "None understood yet")); color: "#70cfa9"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
+                        Text { text: (gameBridge.language === "ru" ? "ЦЕНА  —  " : "PRICE  —  ") + (root.primaryFlaw.cost || (gameBridge.language === "ru" ? "Неизвестна" : "Unknown")); color: "#c7808d"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
                     }
                     Rectangle {
                         Layout.preferredWidth: 230; Layout.fillHeight: true; radius: 11
                         color: "#13283a"; border.color: "#386b67"
                         ColumnLayout {
                             anchors.fill: parent; anchors.margins: 13; spacing: 7
-                            Text { text: "METHOD RECORD"; color: "#61d5aa"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.2 }
-                            Text { text: (root.method.completedSessions || 0) + " completed sessions"; color: "#e1eaf3"; font.pixelSize: 12; font.bold: true }
-                            Text { text: (root.method.refinements || 0) + " / " + (root.method.maxRefinements || 8) + " irreversible nodes"; color: "#98a9bd"; font.pixelSize: 9 }
+                            Text { text: gameBridge.language === "ru" ? "ЛЕТОПИСЬ ПИСАНИЯ" : "METHOD RECORD"; color: "#61d5aa"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.2 }
+                            Text { text: (root.method.completedSessions || 0) + (gameBridge.language === "ru" ? " завершённых сессий" : " completed sessions"); color: "#e1eaf3"; font.pixelSize: 12; font.bold: true }
+                            Text { text: (root.method.refinements || 0) + " / " + (root.method.maxRefinements || 8) + (gameBridge.language === "ru" ? " необратимых узлов" : " irreversible nodes"); color: "#98a9bd"; font.pixelSize: 9 }
                             Text { text: root.method.nextCondition || ""; color: "#d7bf78"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Item { Layout.fillHeight: true }
                         }
@@ -105,8 +105,8 @@ Item {
                     Layout.preferredWidth: 410; Layout.fillHeight: true
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 15; spacing: 7
-                        SectionTitle { text: "Living Method State" }
-                        Text { text: "These are method-specific resources and liabilities—not generic bonuses."; color: "#7989a3"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        SectionTitle { text: gameBridge.language === "ru" ? "Живое состояние писания" : "Living Method State" }
+                        Text { text: gameBridge.language === "ru" ? "Это собственные ресурсы и опасности писания, а не безликие процентные бонусы." : "These are method-specific resources and liabilities—not generic bonuses."; color: "#7989a3"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         GridLayout {
                             Layout.fillWidth: true; Layout.fillHeight: true; columns: 2; columnSpacing: 7; rowSpacing: 6
                             Repeater {
@@ -132,15 +132,15 @@ Item {
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 17; spacing: 10
                     RowLayout { Layout.fillWidth: true
-                        SectionTitle { text: "Cultivation Session Planner"; Layout.fillWidth: true }
-                        Text { text: "PREVIEW → WARNING → RESOLUTION"; color: "#5fcfa8"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.1 }
+                        SectionTitle { text: gameBridge.language === "ru" ? "Планирование совершенствования" : "Cultivation Session Planner"; Layout.fillWidth: true }
+                        Text { text: gameBridge.language === "ru" ? "ПРОГНОЗ → ПРЕДУПРЕЖДЕНИЕ → ИСХОД" : "PREVIEW → WARNING → RESOLUTION"; color: "#5fcfa8"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.1 }
                     }
-                    Text { text: "Choose what you do, where your effort goes and how long you accept the load. World time advances by the resolved duration."; color: "#8090a9"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { text: gameBridge.language === "ru" ? "Выберите действие, направление усилий и время, в течение которого готовы нести нагрузку. Мир проживёт всю длительность сессии." : "Choose what you do, where your effort goes and how long you accept the load. World time advances by the resolved duration."; color: "#8090a9"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     GridLayout {
                         Layout.fillWidth: true; columns: 3; columnSpacing: 10; rowSpacing: 5
-                        Text { text: "METHOD ACTION"; color: "#6e809d"; font.pixelSize: 8; font.bold: true }
-                        Text { text: "FOCUS"; color: "#6e809d"; font.pixelSize: 8; font.bold: true }
-                        Text { text: "DURATION"; color: "#6e809d"; font.pixelSize: 8; font.bold: true }
+                        Text { text: gameBridge.language === "ru" ? "ДЕЙСТВИЕ ПИСАНИЯ" : "METHOD ACTION"; color: "#6e809d"; font.pixelSize: 8; font.bold: true }
+                        Text { text: gameBridge.language === "ru" ? "ЦЕЛЬ" : "FOCUS"; color: "#6e809d"; font.pixelSize: 8; font.bold: true }
+                        Text { text: gameBridge.language === "ru" ? "ДЛИТЕЛЬНОСТЬ" : "DURATION"; color: "#6e809d"; font.pixelSize: 8; font.bold: true }
                         DarkComboBox {
                             Layout.fillWidth: true; model: root.planner.actions || []; textRole: "name"; valueRole: "id"; enabledRole: "eligible"
                             currentIndex: root.indexFor(root.planner.actions, root.planner.actionId)
@@ -173,10 +173,10 @@ Item {
                             anchors.fill: parent; anchors.margins: 14; spacing: 16
                             ColumnLayout {
                                 Layout.preferredWidth: 330; Layout.fillHeight: true
-                                Text { text: root.preview.actionName || "Choose an action"; color: "#e4eaf4"; font.pixelSize: 14; font.bold: true }
-                                Text { text: (root.preview.placeName || "Unknown place") + "  •  starts hour " + (root.preview.startHour || 0); color: "#8191aa"; font.pixelSize: 9 }
-                                Text { text: "Expected progress  " + Number(root.preview.gainMin || 0).toFixed(1) + " – " + Number(root.preview.gainMax || 0).toFixed(1); color: "#69d5ad"; font.pixelSize: 11; font.bold: true }
-                                Text { text: "Risk " + (root.preview.riskTier || "unknown").toUpperCase() + "  •  " + Number(root.preview.riskScore || 0).toFixed(0) + "/100"; color: root.preview.warningRequired ? "#dfaa61" : "#80c8ba"; font.pixelSize: 10; font.bold: true }
+                                Text { text: root.preview.actionName || (gameBridge.language === "ru" ? "Выберите действие" : "Choose an action"); color: "#e4eaf4"; font.pixelSize: 14; font.bold: true }
+                                Text { text: (root.preview.placeName || (gameBridge.language === "ru" ? "Неизвестное место" : "Unknown place")) + "  •  " + (gameBridge.language === "ru" ? "начало в " : "starts hour ") + (root.preview.startHour || 0) + ":00"; color: "#8191aa"; font.pixelSize: 9 }
+                                Text { text: (gameBridge.language === "ru" ? "Ожидаемый прогресс  " : "Expected progress  ") + Number(root.preview.gainMin || 0).toFixed(1) + " – " + Number(root.preview.gainMax || 0).toFixed(1); color: "#69d5ad"; font.pixelSize: 11; font.bold: true }
+                                Text { text: (gameBridge.language === "ru" ? "Риск " : "Risk ") + (root.preview.riskTier || (gameBridge.language === "ru" ? "неизвестно" : "unknown")).toUpperCase() + "  •  " + Number(root.preview.riskScore || 0).toFixed(0) + "/100"; color: root.preview.warningRequired ? "#dfaa61" : "#80c8ba"; font.pixelSize: 10; font.bold: true }
                                 Text { visible: root.preview.eligible === false; text: (root.preview.reasons || []).join(" · "); color: "#d17d8d"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                 Item { Layout.fillHeight: true }
                                 Button {
@@ -184,14 +184,14 @@ Item {
                                     Layout.fillWidth: true; implicitHeight: 41
                                     enabled: root.preview.eligible === true && !root.planner.pending.status
                                     background: Rectangle { radius: 8; color: beginSessionButton.enabled ? (beginSessionButton.hovered ? "#378a70" : "#2c705d") : "#273243"; border.color: beginSessionButton.enabled ? "#5eb493" : "#3a4658" }
-                                    contentItem: Text { text: root.preview.warningRequired ? "Review risk and begin" : "Begin session"; color: beginSessionButton.enabled ? "#f0faf6" : "#778399"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 10; font.bold: true }
+                                    contentItem: Text { text: root.preview.warningRequired ? (gameBridge.language === "ru" ? "Принять риск и начать" : "Review risk and begin") : (gameBridge.language === "ru" ? "Начать сессию" : "Begin session"); color: beginSessionButton.enabled ? "#f0faf6" : "#778399"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 10; font.bold: true }
                                     onClicked: gameBridge.startCultivationSession()
                                 }
                             }
                             Rectangle { width: 1; Layout.fillHeight: true; color: "#293b57" }
                             ColumnLayout {
                                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 6
-                                Text { text: "EXPLAINED RULES"; color: "#8192ac"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.0 }
+                                Text { text: gameBridge.language === "ru" ? "УЧТЁННЫЕ ПРАВИЛА" : "EXPLAINED RULES"; color: "#8192ac"; font.pixelSize: 8; font.bold: true; font.letterSpacing: 1.0 }
                                 Repeater {
                                     model: root.preview.rules || []
                                     delegate: RowLayout {
@@ -260,8 +260,8 @@ Item {
                 Layout.preferredHeight: nodeList.contentHeight + 112
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 16; spacing: 9
-                    SectionTitle { text: "Eight Irreversible Method Nodes" }
-                    Text { text: "Every choice opens a command, rule, eligibility condition or lasting consequence. Options are compared before commitment and cannot be silently swapped."; color: "#7a8aa4"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    SectionTitle { text: gameBridge.language === "ru" ? "Восемь необратимых узлов писания" : "Eight Irreversible Method Nodes" }
+                    Text { text: gameBridge.language === "ru" ? "Каждый выбор открывает действие, меняет правило, условие доступа или длительное последствие. После принятия путь нельзя незаметно заменить." : "Every choice opens a command, rule, eligibility condition or lasting consequence. Options are compared before commitment and cannot be silently swapped."; color: "#7a8aa4"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     ListView {
                         id: nodeList
                         Layout.fillWidth: true; Layout.preferredHeight: contentHeight
@@ -276,7 +276,7 @@ Item {
                             ColumnLayout {
                                 anchors.fill: parent; anchors.margins: 12; spacing: 6
                                 RowLayout { Layout.fillWidth: true
-                                    Text { text: "NODE " + nodeCard.nodeData.index + "  —  " + nodeCard.nodeData.name; color: "#e2e8f1"; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                                    Text { text: (gameBridge.language === "ru" ? "УЗЕЛ " : "NODE ") + nodeCard.nodeData.index + "  —  " + nodeCard.nodeData.name; color: "#e2e8f1"; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
                                     Text { text: String(nodeCard.nodeData.status || "locked").toUpperCase(); color: nodeCard.nodeData.status === "chosen" ? "#65d5aa" : (nodeCard.nodeData.status === "available" ? "#dbbd70" : "#72829b"); font.pixelSize: 8; font.bold: true }
                                 }
                                 Text { text: nodeCard.nodeData.description; color: "#8998af"; font.pixelSize: 9; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -293,13 +293,13 @@ Item {
                                                 Layout.fillWidth: true; spacing: 2
                                                 Text { text: modelData.name; color: modelData.chosen ? "#78ddb7" : "#d8e0ec"; font.pixelSize: 10; font.bold: true }
                                                 Text { text: modelData.effect; color: "#aebacb"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
-                                                Text { text: "Tradeoff: " + modelData.tradeoff; color: "#c47c89"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
+                                                Text { text: (gameBridge.language === "ru" ? "Цена: " : "Tradeoff: ") + modelData.tradeoff; color: "#c47c89"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true; maximumLineCount: 2; elide: Text.ElideRight }
                                             }
                                             Button {
                                                 id: chooseNodeButton; implicitWidth: 92; implicitHeight: 34
                                                 enabled: nodeCard.nodeData.status === "available" && !modelData.chosen
                                                 background: Rectangle { radius: 7; color: chooseNodeButton.enabled ? (chooseNodeButton.hovered ? "#3a806a" : "#2c6958") : "#273143" }
-                                                contentItem: Text { text: modelData.chosen ? "Integrated" : "Choose"; color: chooseNodeButton.enabled ? "#eff9f5" : "#737f93"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 9; font.bold: true }
+                                                contentItem: Text { text: modelData.chosen ? (gameBridge.language === "ru" ? "Встроено" : "Integrated") : (gameBridge.language === "ru" ? "Выбрать" : "Choose"); color: chooseNodeButton.enabled ? "#eff9f5" : "#737f93"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 9; font.bold: true }
                                                 onClicked: gameBridge.chooseCultivationNode(nodeCard.nodeData.id, modelData.id)
                                             }
                                         }

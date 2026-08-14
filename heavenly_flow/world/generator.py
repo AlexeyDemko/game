@@ -323,7 +323,9 @@ class WorldGenerator:
         """Generate NPCs for the world (GDD 8.2)."""
         from characters.npc import NPC
         
-        num_npcs = min(20, len(regions) * 3)  # Generate some NPCs based on world size
+        # M5 needs all ten authored Reedfall cores in every valid seed. Larger
+        # worlds still scale the procedural background with region count.
+        num_npcs = min(20, max(10, len(regions) * 3))
         npcs = []
         
         npc_names = [
@@ -569,8 +571,14 @@ class World:
                 'aggressiveness': self.aggressiveness,
             }
             
-            # NPC takes action
-            npc_result = npc.tick(tick, world_state)
+            # M5 replaces hourly random action rolls with a scheduled planner.
+            # Isolated world tests without an engine keep the legacy fallback.
+            intent_system = getattr(engine, 'npc_intent_system', None) if engine else None
+            npc_result = (
+                intent_system.tick(npc, self, engine, tick)
+                if intent_system is not None
+                else npc.tick(tick, world_state)
+            )
             
             # Convert NPC events to engine event format
             for event in npc_result.get('events', []):

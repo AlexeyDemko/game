@@ -16,6 +16,7 @@ Runtime prose не генерируется свободно. Procedural content
 | Category | Authored | Hybrid | Procedural | Total slice | Почему этого достаточно |
 |---|---:|---:|---:|---:|---|
 | Main cultivation method families | 3 | 3 damaged lineages | 0 core rules | 3 playable | Три поведения — минимум для divergence; четвёртый замедлит проверку |
+| Primary cultivation scriptures | 8 player-relevant | damaged copies, missing chapters, provenance | background NPC copies only | 3 starter + 3 attainable + 2 high inheritance trails | Family задаёт механику; конкретное писание задаёт grade, ceiling и объект охоты |
 | Method nodes | 24 | 6 personal/deviant option variants | 0 | 24 nodes / 60–66 options | 8 на method дают early/foundation/final arc без бессмысленного дерева |
 | Combat techniques | 15 | 6 mastery branches | background NPC kits only | 15 playable | Достаточно для 3–5 stances и counters; не превращает игру в deck catalog |
 | Stance archetypes | 6 | player policy combinations | NPC policy parameters | 6 examples, open combinations | Два на method + universal variants доказывают build choice |
@@ -54,6 +55,17 @@ Runtime prose не генерируется свободно. Procedural content
 ### 3.2 Procedural boundary
 
 Allowed: creator/name suffix, which of two minor chapters is missing, origin owner, one approved material affinity, secondary visual motif. Forbidden: random node effect, random drawback with no counter, random resource not present in province, strictly dominant combination.
+
+### 3.3 Primary scripture distribution
+
+Текущие три playable methods — повреждённые стартовые писания внутри трёх families, а не вся библиотека мира. Бюджет Reedfall:
+
+- 3 нищенские повреждённые копии с потолком Конденсации Ци/ущербного Основания;
+- 3 достижимых смертных или духовных писания с полноценным владельцем, происхождением и acquisition arc;
+- 2 высоких наследия, существующих в первой провинции как носитель, глава, слух и долгосрочная цель, но не гарантированный loot;
+- 10 значимых NPC имеют собственные concrete scripture profiles четырёх grades; профиль NPC не означает, что каждое писание доступно игроку или требует отдельного полного family ruleset.
+
+После M8 число concrete scriptures расширяется до 18 только при доказательстве, что охота, совместимость и смена пути уже интересны. Procedural generation меняет копию и provenance, но не grade/ceiling/core laws.
 
 ## 4. Techniques and stance coverage
 

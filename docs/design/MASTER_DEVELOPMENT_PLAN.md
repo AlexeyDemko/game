@@ -342,6 +342,8 @@ flowchart TD
 - DoD: ≥80% playtesters correctly answer why tracked NPC travelled/acted.
 - Риск: simulation cost; LOD and scheduled evaluation.
 - Не входит: romance depth, dynasties.
+- Cross-cutting: различать family и конкретное главное писание. Significant NPC получают grade/ceiling/provenance своего наследия и знания только о тех писаниях, о которых действительно могли узнать. Стартовый герой остаётся владельцем ущербной копии, а не полноценной техники высокого класса.
+- Статус: выполнено 15 августа 2026; evidence — `design/baselines/M5_NPC_INTENT.md`, `heavenly_flow/tests/test_m5_npc_intent.py` и `python -m tools.m5_report`.
 
 ### M6 — Versioned save and multi-life continuity (5–8 сессий)
 
@@ -359,7 +361,7 @@ flowchart TD
 
 - Проблема: секта — список, события — строки.
 - Результат: Verdant Reed Sect имеет доступ, outer/inner ranks, duties, mentors, library/shop, conflict and consequences with/without player.
-- Задачи: unified sect model; reputation/contribution; access gates; story scene state machine; procedural casting; delayed flags; conflict timeline.
+- Задачи: unified sect model; reputation/contribution; access gates; story scene state machine; procedural casting; delayed flags; conflict timeline; Scripture Hall, teacher compatibility и первая полноценная арка восстановления/смены главного писания.
 - Зависимости: M4–M6.
 - Data: одна секта, 5 internal roles, 3 ranks in slice, 4 story chains.
 - UI: place-with-services, sect status, duties, politics, scene choices.

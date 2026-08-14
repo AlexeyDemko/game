@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 from core.config import CHRONICLE_VISIBLE_EVENTS, NPC_CHRONICLE_VISIBLE_EVENTS
 from core.time_system import TimeSpeed
 from systems.items import ItemType
+from systems.cultivation_localization import ELEMENT_RU, localize_method_projection, localize_session_preview
 from core.localization import translate
 
 
@@ -307,7 +308,17 @@ class GameBridge(QObject):
         for npc in world.npcs:
             if not npc.is_alive or npc.region_id not in positions or npc.id not in visible_ids:
                 continue
-            x, y, presented_region_id = self._npc_presentation_position(npc, positions, now)
+            physical_position = self.engine.npc_intent_system.map_position(npc, world, self.engine.current_tick)
+            if physical_position is not None:
+                x, y, presented_region_id = physical_position
+                if not getattr(npc, "travel_state", {}).get("active"):
+                    # Several people can share a real place without becoming one
+                    # unreadable marker. The offset is stable and cosmetic only.
+                    x += math.cos(npc.id * 1.77) * 0.008
+                    y += math.sin(npc.id * 1.31) * 0.008
+            else:
+                x, y, presented_region_id = self._npc_presentation_position(npc, positions, now)
+            travel = getattr(npc, "travel_state", {})
             entities.append({
                 "id": npc.id,
                 "name": npc.name if npc.id in known_ids else "Unknown cultivator",
@@ -317,6 +328,9 @@ class GameBridge(QObject):
                 "fateColor": getattr(npc, "fate_color", "#70809b"),
                 "path": npc.cultivation.path,
                 "realm": npc.cultivation.get_stage_name(),
+                "travelling": bool(travel.get("active")),
+                "intent": travel.get("intentRu" if self._language == "ru" else "intent", ""),
+                "eta": max(0, int(travel.get("arrivalTick", self.engine.current_tick)) - self.engine.current_tick) if travel.get("active") else 0,
                 "regionId": presented_region_id,
                 "x": x,
                 "y": y,
@@ -499,31 +513,36 @@ class GameBridge(QObject):
         state_rows = []
         if method.definition_id == "method.five_elements.fragmented":
             state_rows = [
-                {"name": element, "value": f"{float(value):.1f}", "detail": "element reservoir"}
+                {
+                    "name": ELEMENT_RU.get(element, element) if self._language == "ru" else element,
+                    "value": f"{float(value):.1f}",
+                    "detail": "хранилище элемента" if self._language == "ru" else "element reservoir",
+                }
                 for element, value in method.state.get("reservoirs", {}).items()
             ] + [
-                {"name": "Imbalance", "value": f"{float(method.state.get('imbalance', 0)):.1f}", "detail": "difference between reservoirs"},
-                {"name": "Cycle links", "value": str(method.state.get("cycle_links", 0)), "detail": "integrated transformations"},
+                {"name": "Перекос" if self._language == "ru" else "Imbalance", "value": f"{float(method.state.get('imbalance', 0)):.1f}", "detail": "разница между хранилищами" if self._language == "ru" else "difference between reservoirs"},
+                {"name": "Звенья круга" if self._language == "ru" else "Cycle links", "value": str(method.state.get("cycle_links", 0)), "detail": "встроенные превращения" if self._language == "ru" else "integrated transformations"},
             ]
         elif method.definition_id == "method.yin_yang.faded_turning":
             state_rows = [
-                {"name": "Yin", "value": f"{float(method.state.get('yin', 0)):.1f}", "detail": "stored cold pole"},
-                {"name": "Yang", "value": f"{float(method.state.get('yang', 0)):.1f}", "detail": "stored bright pole"},
-                {"name": "Polarity", "value": str(method.state.get("polarity", "yin")).title(), "detail": "current active pole"},
-                {"name": "Turbulence", "value": f"{float(method.state.get('turbulence', 0)):.1f}", "detail": "unsafe transition load"},
-                {"name": "Transitions", "value": str(method.state.get("transition_count", 0)), "detail": "completed turns"},
+                {"name": "Инь" if self._language == "ru" else "Yin", "value": f"{float(method.state.get('yin', 0)):.1f}", "detail": "запас холодного начала" if self._language == "ru" else "stored cold pole"},
+                {"name": "Ян" if self._language == "ru" else "Yang", "value": f"{float(method.state.get('yang', 0)):.1f}", "detail": "запас светлого начала" if self._language == "ru" else "stored bright pole"},
+                {"name": "Начало" if self._language == "ru" else "Polarity", "value": ({"yin": "Инь", "yang": "Ян"}.get(str(method.state.get("polarity", "yin")), str(method.state.get("polarity", "yin")).title()) if self._language == "ru" else str(method.state.get("polarity", "yin")).title()), "detail": "действующее начало" if self._language == "ru" else "current active pole"},
+                {"name": "Смута" if self._language == "ru" else "Turbulence", "value": f"{float(method.state.get('turbulence', 0)):.1f}", "detail": "опасная нагрузка перехода" if self._language == "ru" else "unsafe transition load"},
+                {"name": "Обращения" if self._language == "ru" else "Transitions", "value": str(method.state.get("transition_count", 0)), "detail": "завершённые переходы" if self._language == "ru" else "completed turns"},
             ]
         else:
+            body_names = {"skin": "Кожа", "sinew": "Сухожилия", "bone": "Кости", "organs": "Органы", "marrow": "Костный мозг"}
             state_rows = [
                 {
-                    "name": part.title(),
+                    "name": body_names.get(part, part.title()) if self._language == "ru" else part.title(),
                     "value": f"{float(values.get('temper', 0)):.1f}",
-                    "detail": f"stress {float(values.get('stress', 0)):.1f} · damage {float(values.get('damage', 0)):.1f}",
+                    "detail": ((f"нагрузка {float(values.get('stress', 0)):.1f} · повреждение {float(values.get('damage', 0)):.1f}") if self._language == "ru" else f"stress {float(values.get('stress', 0)):.1f} · damage {float(values.get('damage', 0)):.1f}"),
                 }
                 for part, values in method.state.get("parts", {}).items()
             ] + [
-                {"name": "Heat", "value": f"{float(method.state.get('heat', 0)):.1f}", "detail": "current tempering heat"},
-                {"name": "Recovery debt", "value": f"{float(method.state.get('recovery_debt', 0)):.1f}", "detail": "load awaiting recovery"},
+                {"name": "Жар" if self._language == "ru" else "Heat", "value": f"{float(method.state.get('heat', 0)):.1f}", "detail": "текущий жар закалки" if self._language == "ru" else "current tempering heat"},
+                {"name": "Долг восстановления" if self._language == "ru" else "Recovery debt", "value": f"{float(method.state.get('recovery_debt', 0)):.1f}", "detail": "нагрузка, которую ещё предстоит погасить" if self._language == "ru" else "load awaiting recovery"},
             ]
         nodes = method.node_projection()
         visible_nodes = []
@@ -534,10 +553,20 @@ class GameBridge(QObject):
             elif not locked_teaser_added:
                 teaser = dict(node)
                 teaser["options"] = []
-                teaser["description"] = "A later layer of the damaged scripture; its alternatives remain unreadable."
+                teaser["description"] = ("Более глубокий слой повреждённого писания; его пути пока невозможно прочесть." if self._language == "ru" else "A later layer of the damaged scripture; its alternatives remain unreadable.")
                 visible_nodes.append(teaser)
                 locked_teaser_added = True
-        return {
+        next_condition = method.next_condition
+        if self._language == "ru":
+            next_node = method.next_node
+            if next_node is None:
+                next_condition = "Во всех восьми узлах сделан необратимый выбор."
+            elif next_node.future_realm > method.level:
+                next_condition = f"Этот узел относится к realm {next_node.future_realm} и пока доступен лишь для изучения."
+            else:
+                missing = max(0, next_node.proof_required - method.completed_sessions)
+                next_condition = (f"Нужно завершить ещё {missing} осмысленных сессий перед следующим узлом." if missing else f"Сделайте необратимый выбор в узле {next_node.index}.")
+        projection = {
             "id": method.method_id, "name": method.name, "archetype": method.archetype,
             "grade": method.grade, "principle": method.principle, "flaw": method.flaw,
             "level": method.level, "insight": round(method.insight_progress, 1),
@@ -545,7 +574,7 @@ class GameBridge(QObject):
             "multiplier": round(method.cultivation_multiplier, 3),
             "resource": method.resource_name, "resourceOwned": resource.quantity if resource else 0,
             "resourceNeeded": method.resource_per_refinement,
-            "nextCondition": method.next_condition,
+            "nextCondition": next_condition,
             "canRefine": method.can_refine(self.engine.player.inventory),
             "completedSessions": method.completed_sessions,
             "nodes": visible_nodes,
@@ -554,6 +583,7 @@ class GameBridge(QObject):
             "stateRows": state_rows,
             "flawStates": method.flaw_projection(),
         }
+        return localize_method_projection(method.definition_id, projection, self._language)
 
     @Property("QVariantMap", notify=stateChanged)
     def cultivationAnatomy(self) -> dict:
@@ -586,7 +616,8 @@ class GameBridge(QObject):
         method = self.engine.player.cultivation_method if self.engine.player else None
         if not method:
             return {}
-        actions = method.available_actions()
+        action_projection = {"actions": method.available_actions()}
+        actions = localize_method_projection(method.definition_id, action_projection, self._language)["actions"]
         eligible_actions = [row for row in actions if row.get("eligible")]
         known_ids = {row["id"] for row in eligible_actions}
         if self._cultivation_session_action not in known_ids:
@@ -597,25 +628,32 @@ class GameBridge(QObject):
             "action_id": self._cultivation_session_action,
         }
         preview = self.engine.preview_cultivation_session(plan)
+        preview = localize_session_preview(method.definition_id, preview, self._language)
         history = self.engine.get_cultivation_session_history(1)
+        last_session = dict(history[-1]) if history else {}
+        if self._language == "ru" and last_session:
+            localized_action = localize_method_projection(
+                method.definition_id, {"actions": [{"id": last_session.get("actionId"), "name": last_session.get("actionName", ""), "description": "", "placeHint": "", "scheduleHint": ""}]}, "ru",
+            )["actions"][0]
+            last_session["actionName"] = localized_action["name"]
         return {
             "hours": self._cultivation_session_hours,
             "focus": self._cultivation_session_focus,
             "actionId": self._cultivation_session_action,
             "durations": [
-                {"id": value, "name": f"{value} hours"} for value in (2, 4, 8, 12)
+                {"id": value, "name": f"{value} ч." if self._language == "ru" else f"{value} hours"} for value in (2, 4, 8, 12)
             ],
             "focuses": [
-                {"id": value, "name": label} for value, label in (
-                    ("progress", "Realm progress"), ("method_state", "Method state"),
-                    ("insight", "Insight"), ("purification", "Purification"),
-                    ("meridian", "Meridians"), ("healing", "Healing"),
+                {"id": value, "name": ru_label if self._language == "ru" else label} for value, label, ru_label in (
+                    ("progress", "Realm progress", "Прогресс realm"), ("method_state", "Method state", "Состояние писания"),
+                    ("insight", "Insight", "Постижение"), ("purification", "Purification", "Очищение"),
+                    ("meridian", "Meridians", "Меридианы"), ("healing", "Healing", "Исцеление"),
                 )
             ],
             "actions": actions,
             "preview": preview,
             "pending": self.engine.get_pending_cultivation_session(),
-            "lastSession": history[-1] if history else {},
+            "lastSession": last_session,
         }
 
     @Property("QVariantMap", notify=stateChanged)
@@ -855,6 +893,8 @@ class GameBridge(QObject):
             if not category_ok:
                 continue
             relationship = self.engine.relationship_manager.get_relationship(self.engine.PLAYER_ID, npc.id)
+            travel = getattr(npc, "travel_state", {})
+            task = getattr(npc, "current_task", {})
             result.append({
                 "id": npc.id, "name": npc.name, "realm": npc.cultivation.get_stage_name(),
                 "level": npc.cultivation.sublevel, "progress": round(npc.cultivation.progress, 1),
@@ -865,6 +905,10 @@ class GameBridge(QObject):
                 "fateRank": getattr(npc, "fate_rank", 0), "archived": archived,
                 "relationship": relationship.type.value if relationship else "neutral",
                 "relationshipValue": relationship.value if relationship else 0,
+                "intent": (travel if travel.get("active") else task).get("intentRu" if self._language == "ru" else "intent", ""),
+                "travelling": bool(travel.get("active")),
+                "eta": max(0, int(travel.get("arrivalTick", self.engine.current_tick)) - self.engine.current_tick) if travel.get("active") else 0,
+                "lod": getattr(npc, "simulation_tier", "known"),
             })
         result.sort(key=lambda row: (not row["tracked"], -row["fateRank"], not row["alive"], row["name"]))
         return result
@@ -882,6 +926,26 @@ class GameBridge(QObject):
             if sect:
                 sect_name = sect.get("name", sect_name)
         relationship = self.engine.relationship_manager.get_relationship(self.engine.PLAYER_ID, npc.id)
+        travel = dict(getattr(npc, "travel_state", {}) or {})
+        task = dict(getattr(npc, "current_task", {}) or {})
+        active_intent = travel if travel.get("active") else task
+        tracked = bool(self.engine.player and npc.id in self.engine.player.tracked_npcs)
+        intent_source = "observed route" if travel.get("active") else "inferred from schedule"
+        intent_confidence = 0.82 if travel.get("active") else 0.58
+        if relationship and relationship.payoffs().get("informationAccess"):
+            intent_source, intent_confidence = "told through trust", 1.0
+        belief_rows = sorted(
+            [dict(row) for row in getattr(npc, "beliefs", [])],
+            key=lambda row: (int(row.get("learnedTick", 0)), float(row.get("confidence", 0.0))), reverse=True,
+        )[:6]
+        axes = dict(relationship.axes) if relationship else {"trust": 0, "affection": 0, "respect": 0, "fear": 0, "obligation": 0}
+        payoffs = relationship.payoffs() if relationship else {"informationAccess": False, "teachingAccess": False, "aidAccess": False}
+        scripture = dict(getattr(npc, "primary_scripture", {}) or {})
+        if self._language == "ru" and scripture:
+            scripture["name"] = scripture.get("nameRu", scripture.get("name", ""))
+            scripture["grade"] = scripture.get("gradeRu", scripture.get("grade", ""))
+            scripture["realmCeiling"] = scripture.get("realmCeilingRu", scripture.get("realmCeiling", ""))
+            scripture["provenance"] = "подтверждённое личное наследие" if npc.authored_core_id else "непроверенная странствующая копия"
         return {
             "id": npc.id, "name": npc.name, "alive": npc.is_alive,
             "age": round(npc.exact_age, 1), "lifespan": round(npc.lifespan_years, 1),
@@ -895,12 +959,31 @@ class GameBridge(QObject):
             "traits": ", ".join(trait.value for trait in npc.personality_traits) or "Unknown",
             "goals": ", ".join(npc.goals) or "Unknown",
             "action": npc.current_action.value if npc.current_action else "idle",
-            "tracked": bool(self.engine.player and npc.id in self.engine.player.tracked_npcs),
+            "tracked": tracked,
             "fated": bool(npc.is_fated),
             "relationship": relationship.type.value if relationship else "neutral",
             "relationshipValue": relationship.value if relationship else 0,
             "memories": ", ".join(row.get("type", "memory").replace("_", " ") for row in (relationship.memories[-4:] if relationship else [])) or "None yet",
             "techniques": ", ".join(t.name for t in npc.get_active_techniques()) or "None active",
+            "role": npc.narrative_role_ru if self._language == "ru" else npc.narrative_role,
+            "lod": getattr(npc, "simulation_tier", "known"),
+            "intent": active_intent.get("intentRu" if self._language == "ru" else "intent", "No current plan" if self._language != "ru" else "Нет текущего плана"),
+            "intentWhy": active_intent.get("why", getattr(npc, "planner_explanation", "")),
+            "intentSource": intent_source,
+            "intentConfidence": intent_confidence,
+            "travelling": bool(travel.get("active")),
+            "journey": {
+                "origin": travel.get("originName", ""), "destination": travel.get("destinationName", ""),
+                "route": travel.get("route", ""), "duration": travel.get("duration", 0),
+                "eta": max(0, int(travel.get("arrivalTick", self.engine.current_tick)) - self.engine.current_tick) if travel.get("active") else 0,
+                "progress": round(float(travel.get("progress", 0.0)) * 100.0, 1),
+                "result": travel.get("result", ""),
+            },
+            "relationshipAxes": axes,
+            "relationshipPayoffs": payoffs,
+            "obligations": [dict(row) for row in (relationship.obligations if relationship else [])],
+            "beliefs": belief_rows,
+            "scripture": scripture,
         }
 
     @Property("QVariantList", notify=stateChanged)

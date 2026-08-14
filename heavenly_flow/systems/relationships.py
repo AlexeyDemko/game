@@ -41,6 +41,9 @@ class Relationship:
     history: List[Dict[str, Any]] = field(default_factory=list)
     obligations: List[Dict[str, Any]] = field(default_factory=list)
     memories: List[Dict[str, Any]] = field(default_factory=list)
+    axes: Dict[str, int] = field(default_factory=lambda: {
+        "trust": 0, "affection": 0, "respect": 0, "fear": 0, "obligation": 0,
+    })
     
     def add_event(self, event: Dict[str, Any]) -> None:
         """Record an event that affected this relationship."""
@@ -53,8 +56,15 @@ class Relationship:
         # Update type based on value
         self._update_type_from_value()
     
-    def add_memory(self, memory_type: str, detail: str = "", weight: int = 1) -> None:
-        self.memories.append({"type": memory_type, "detail": detail, "weight": int(weight)})
+    def add_memory(
+        self, memory_type: str, detail: str = "", weight: int = 1,
+        cause_id: str = "", tick: int = 0, source: str = "experienced",
+    ) -> None:
+        self.memories.append({
+            "type": memory_type, "detail": detail, "weight": int(weight),
+            "valence": 1 if weight > 0 else -1 if weight < 0 else 0,
+            "causeId": cause_id or memory_type, "tick": int(tick), "source": source,
+        })
         self.memories = self.memories[-12:]
 
     @property
@@ -77,6 +87,30 @@ class Relationship:
             self.type = RelationshipType.RIVAL
         else:
             self.type = RelationshipType.ENEMY
+
+    def adjust_axes(self, changes: Dict[str, int]) -> None:
+        for axis, amount in changes.items():
+            if axis not in self.axes:
+                continue
+            lower = 0 if axis in {"fear", "obligation"} else -100
+            self.axes[axis] = max(lower, min(100, int(self.axes.get(axis, 0)) + int(amount)))
+        # The legacy scalar remains a compact derived sentiment used by old
+        # callers. Fear and obligation are not friendship and therefore do not
+        # inflate it.
+        self.value = max(-100, min(100, round(
+            self.axes["trust"] * 0.38 + self.axes["affection"] * 0.34
+            + self.axes["respect"] * 0.28 - self.axes["fear"] * 0.18
+        )))
+        self._update_type_from_value()
+
+    def payoffs(self) -> Dict[str, bool]:
+        """Three visible systemic payoffs required by the M5 slice."""
+        callable_debt = any(row.get("state", "Owed") in {"Owed", "Called"} for row in self.obligations)
+        return {
+            "informationAccess": self.axes.get("trust", 0) >= 20,
+            "teachingAccess": self.axes.get("respect", 0) >= 20,
+            "aidAccess": callable_debt or self.axes.get("obligation", 0) >= 20,
+        }
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
@@ -87,7 +121,10 @@ class Relationship:
             'value': self.value,
             'history_length': len(self.history),
             'obligations_count': len(self.obligations),
+            'obligations': [dict(row) for row in self.obligations],
             'memories': list(self.memories),
+            'axes': dict(self.axes),
+            'payoffs': self.payoffs(),
         }
 
 
@@ -165,6 +202,24 @@ class RelationshipManager:
         }
         
         rel.add_event(event)
+        legacy_value = rel.value
+        axis_map = {
+            "fight_together": {"trust": 8, "respect": 8},
+            "save_life": {"trust": 22, "affection": 8, "obligation": 28},
+            "betrayal": {"trust": -45, "affection": -20, "fear": 12},
+            "teach": {"respect": 16, "trust": 6},
+            "gift": {"affection": 5},
+            "help_in_need": {"trust": 14, "obligation": 18},
+            "violent_conflict": {"trust": -22, "respect": 3, "fear": 9},
+            "murder": {"trust": -40, "affection": -28, "fear": 24},
+            "insult": {"respect": -12, "affection": -6},
+            "negotiated_conflict": {"trust": 4, "respect": 3},
+        }
+        rel.adjust_axes(axis_map.get(event_type, {"trust": int(value_change * 0.45)}))
+        # Existing combat/event tuning still consumes the scalar delta exactly;
+        # axes are a richer parallel model until all callers migrate.
+        rel.value = legacy_value
+        rel._update_type_from_value()
         memory_map = {
             "save_life": ("rescue", 5),
             "help_in_need": ("debt", 3),
@@ -182,6 +237,17 @@ class RelationshipManager:
         
         logger.debug(f"Relationship {char_a_id} <-> {char_b_id}: {event_type} ({value_change:+d}) → {rel.value}")
         
+        return rel
+
+    def adjust_axes(
+        self, char_a_id: int, char_b_id: int, changes: Dict[str, int],
+        cause_id: str, tick: int = 0, detail: str = "",
+    ) -> Relationship:
+        rel = self.get_or_create_relationship(char_a_id, char_b_id)
+        rel.adjust_axes(changes)
+        weight = max(changes.values(), key=abs, default=0)
+        rel.add_memory("relationship_change", detail or cause_id, weight, cause_id, tick)
+        rel.history.append({"type": cause_id, "axis_changes": dict(changes), "tick": int(tick)})
         return rel
     
     def clear_character(self, char_id: int) -> None:
@@ -271,16 +337,51 @@ class RelationshipManager:
         
         return chains
     
-    def record_obligation(self, debtor_id: int, creditor_id: int, 
-                         description: str, fulfilled: bool = False) -> None:
+    def record_obligation(
+        self, debtor_id: int, creditor_id: int, description: str,
+        fulfilled: bool = False, due_tick: Optional[int] = None,
+    ) -> Dict[str, Any]:
         """Record an obligation/debt between characters."""
         rel = self.get_or_create_relationship(debtor_id, creditor_id)
-        rel.obligations.append({
+        obligation = {
+            'id': f"obligation:{debtor_id}:{creditor_id}:{len(rel.obligations) + 1}",
             'debtor': debtor_id,
             'creditor': creditor_id,
             'description': description,
-            'fulfilled': fulfilled
-        })
+            'fulfilled': fulfilled,
+            'state': 'Honored' if fulfilled else 'Owed',
+            'dueTick': due_tick,
+        }
+        rel.obligations.append(obligation)
+        if not fulfilled:
+            rel.adjust_axes({"obligation": 20})
+        return obligation
+
+    def transition_obligation(
+        self, debtor_id: int, creditor_id: int, obligation_id: str, state: str,
+    ) -> bool:
+        """Advance None/Owed/Called/Honored/Broken/Forgiven explicitly."""
+        allowed = {
+            "Owed": {"Called", "Honored", "Broken", "Forgiven"},
+            "Called": {"Honored", "Broken", "Forgiven"},
+            "Broken": {"Forgiven"},
+            "Honored": set(), "Forgiven": set(),
+        }
+        rel = self.get_relationship(debtor_id, creditor_id)
+        if not rel:
+            return False
+        row = next((item for item in rel.obligations if item.get("id") == obligation_id), None)
+        if not row or state not in allowed.get(row.get("state", "Owed"), set()):
+            return False
+        row["state"] = state
+        row["fulfilled"] = state == "Honored"
+        if state == "Honored":
+            rel.adjust_axes({"trust": 10, "obligation": -20})
+        elif state == "Broken":
+            rel.adjust_axes({"trust": -18, "respect": -12})
+        elif state == "Forgiven":
+            rel.adjust_axes({"affection": 5, "obligation": -20})
+        return True
     
     def fulfill_obligation(self, debtor_id: int, creditor_id: int, 
                           description: str) -> bool:
@@ -291,8 +392,11 @@ class RelationshipManager:
         
         for obl in rel.obligations:
             if obl['debtor'] == debtor_id and obl['description'] == description:
+                obligation_id = obl.get("id")
+                if obligation_id:
+                    return self.transition_obligation(debtor_id, creditor_id, obligation_id, "Honored")
                 obl['fulfilled'] = True
-                # Bonus for fulfilling obligation
+                obl['state'] = "Honored"
                 self.modify_relationship(debtor_id, creditor_id, 'fulfill_obligation', 10)
                 return True
         
