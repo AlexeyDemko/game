@@ -1,0 +1,7 @@
+{
+  "format": "heavenly-flow.aggregate",
+  "schemaVersion": 3,
+  "gameStateVersion": "m8",
+  "campaign": {"rootSeed": "golden-migration"},
+  "stories": {"active": [], "flags": {}, "scheduledConsequences": []}
+}
