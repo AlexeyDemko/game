@@ -21,8 +21,9 @@
 **Сейчас в работе две ветки одновременно.**
 
 1. **Путь Вознесения — завершение.** Части 1–3 плана v3 выполнены, этапы A1–A5
-   закрыты. Остался A6: план в `docs/design/ASCENSION_A6_PLAN.md`, начинать с
-   живого прогона и телеметрии (B1). Новый контент сюда больше не добавляется.
+   закрыты. Идёт A6 (`docs/design/ASCENSION_A6_PLAN.md`): B1 (телеметрия) и B2
+   (баланс) закрыты, следующий шаг — B3. Новый контент сюда больше не
+   добавляется.
 2. **Секта — новая игра поверх того же движка.** План в
    `docs/design/SECT_GAME_PLAN.md`. Первый шаг — S0: вынуть `LifeKernel` из
    `core/ascension_incremental.py`, чтобы одна жизнь стала чистым объектом без
@@ -53,6 +54,8 @@ python -m tools.qml_lint                        # статическая про�
 python -m tools.qml_smoke                       # headless-загрузка QML + снимки в .artifacts/qml
 python -m tools.ascension_content_report        # граф контента: висячие узлы, ресурсы без источника
 python -m tools.ascension_balance_report --lives 9
+python -m tools.ascension_balance_report --matrix --lives 10   # двенадцать клеток матрицы
+python -m tools.ascension_session_report --path <файл телеметрии>
 python -m tools.m8_report                       # отчёты M0–M8 по основной игре
 ```
 

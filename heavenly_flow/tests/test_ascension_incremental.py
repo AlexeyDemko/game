@@ -9,8 +9,10 @@ from core.ascension_incremental import (
     BASE_LIFESPAN,
     PATHS,
     REALMS,
+    SECONDS_PER_YEAR,
     STARTING_AGE,
     AscensionIncrementalState,
+    xp_required,
 )
 from core.ascension import visuals
 from core.ascension.conditions import (
@@ -29,6 +31,9 @@ from core.ascension.format import number, years as format_years
 from core.ascension.resources import RESOURCE_IDS
 from tools.ascension_balance_report import simulate
 from tools.qml_lint import check_file
+from core.ascension.telemetry import SessionTelemetry, read as read_telemetry
+from core.ascension.texts import death_cause
+from tools.ascension_session_report import summarise
 
 try:  # PySide6 is absent on headless build agents; model tests must still run.
     from ui.ascension_bridge import AscensionBridge
@@ -169,6 +174,40 @@ class AscensionIncrementalTests(unittest.TestCase):
         for activity_id in ("grind_ink", "draw_talismans", "array_stakes", "seal_reading"):
             self.model.data["activities"][activity_id]["level"] = 5
         self.assertEqual("scripts", self.model.support_art()[0])
+
+    def test_a_craft_learned_from_the_ground_up_decides_the_doctrine(self):
+        """Ученичество считается целиком, вместе с чёрной работой у входа.
+
+        Глубокие полосы ремесла открываются уровнями нижних, а те раньше не
+        засчитывались, и жизнь, прошедшая всю лекарскую ветвь, всё равно
+        получала «чистую практику» — двенадцать клеток матрицы существовали
+        только на бумаге.
+        """
+        self.model.data["activities"]["gather_herbs"]["level"] = 4
+        self.model.data["activities"]["sweep_clinic"]["level"] = 2
+        self.assertEqual("pure", self.model.support_art()[0], "мимоходом собранные травы — ещё не ремесло")
+        self.model.data["activities"]["herb_lore"]["level"] = 3
+        self.assertEqual("alchemy", self.model.support_art()[0])
+
+    def test_the_first_levels_of_an_activity_fit_inside_a_single_life(self):
+        """Почти каждые ворота игры считают уровни занятий, а не циклы.
+
+        При кривой, где четвёртый уровень стоит больше жизни, требования путей,
+        условия открытий и пороги качества становятся недостижимы — игра молча
+        схлопывается до одной ветви.
+        """
+        definition = self.model.activity_by_id["gather_herbs"]
+        cycles = sum(xp_required(level) for level in range(4))
+        life_seconds = BASE_LIFESPAN * SECONDS_PER_YEAR
+        self.assertLess(cycles * definition.base_seconds, life_seconds,
+                        "четвёртый уровень занятия должен браться за одну жизнь")
+
+    def test_the_grave_branch_pays_for_itself_without_the_physician(self):
+        """Ветвь Инь не должна зависеть от сырья, которое родится только у лекаря."""
+        for activity_id in ("graveyard_watch", "read_names", "grave_lamp",
+                            "listen_silence", "bone_washing"):
+            costs = self.model.activity_by_id[activity_id].costs
+            self.assertNotIn("herbs", costs, f"{activity_id} требует трав со стороны")
 
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
@@ -539,6 +578,83 @@ class AscensionIncrementalTests(unittest.TestCase):
         self.assertTrue(self.model.devour_attainment()[0])
         self.assertGreater(self.model.attribute("insight"), insight)
         self.assertFalse(self.model.devour_attainment()[0])
+
+    # --------------------------------------------------------- телеметрия
+
+    def test_telemetry_records_decisions_and_where_the_time_went(self):
+        log = Path(self.folder.name) / "tele.jsonl"
+        model = AscensionIncrementalState(
+            Path(self.folder.name) / "t.json", clock=self.clock, seconds_per_year=1,
+            telemetry=SessionTelemetry(log, clock=self.clock))
+        model.select_activity("dawn_breath")
+        self.clock.value += 20
+        model.advance_to()
+        model.select_activity("carry_water")
+        self.clock.value += 40
+        model.advance_to()
+        model.telemetry.flush()
+
+        rows = read_telemetry(log)
+        kinds = [row["kind"] for row in rows]
+        self.assertIn("session_start", kinds)
+        self.assertEqual(2, sum(1 for row in rows if row.get("decision")))
+        spans = [row for row in rows if row["kind"] == "spans"]
+        self.assertTrue(spans)
+        states = {span["state"] for row in spans for span in row["spans"]}
+        self.assertIn("running", states)
+
+    def test_report_measures_the_gap_between_decisions(self):
+        log = Path(self.folder.name) / "gap.jsonl"
+        telemetry = SessionTelemetry(log, clock=self.clock)
+        telemetry.event("activity", id="carry_water")
+        self.clock.value += 60
+        telemetry.event("activity", id="dawn_breath")
+        self.clock.value += 1200            # двадцать минут без единого решения
+        telemetry.event("breakthrough", realm=1)
+        telemetry.spend(1260, "running", "dawn_breath")
+        telemetry.flush()
+
+        data = summarise(read_telemetry(log))
+        self.assertEqual(3, len(data["decisions"]))
+        longest = max(row[0] for row in data["gaps"])
+        self.assertAlmostEqual(1200, longest, delta=1)
+        self.assertEqual(1, len([row for row in data["gaps"] if row[0] > 15 * 60]))
+
+    def test_a_paused_game_is_recorded_as_paused_not_as_progress(self):
+        log = Path(self.folder.name) / "pause.jsonl"
+        model = AscensionIncrementalState(
+            Path(self.folder.name) / "p.json", clock=self.clock, seconds_per_year=1,
+            telemetry=SessionTelemetry(log, clock=self.clock))
+        model.select_activity("dawn_breath")
+        model.set_paused(True)
+        self.clock.value += 30
+        model.advance_to()
+        model.telemetry.flush()
+        spans = {span["state"]: span["seconds"]
+                 for row in read_telemetry(log) if row["kind"] == "spans" for span in row["spans"]}
+        self.assertGreaterEqual(spans.get("paused", 0), 29)
+        self.assertEqual(0, spans.get("running", 0))
+
+    def test_the_model_stays_pure_without_telemetry(self):
+        """Секте понадобится много таких объектов сразу — они не должны писать в файлы."""
+        self.assertFalse(self.model.telemetry.enabled)
+        before = set(Path(self.folder.name).iterdir())
+        self.model.select_activity("dawn_breath")
+        self.clock.value += 10
+        self.model.advance_to()
+        self.assertEqual(before, set(Path(self.folder.name).iterdir()))
+
+    # ------------------------------------------------------ тексты смерти
+
+    def test_death_speaks_differently_depending_on_the_life(self):
+        causes = {death_cause(realm, lifespan=100, age=99) for realm in range(5)}
+        self.assertEqual(5, len(causes))
+        self.assertNotEqual(death_cause(4, lifespan=100, age=99),
+                            death_cause(4, "adamant_ghost", lifespan=100, age=99))
+        self.assertNotEqual(death_cause(3, lifespan=100, age=99),
+                            death_cause(3, technique_id="reed_meridian", lifespan=100, age=99))
+        # Ранняя смерть — отдельная история, не про царство.
+        self.assertEqual(death_cause(0, lifespan=100, age=20), death_cause(3, lifespan=100, age=20))
 
     # ------------------------------------------------------------ форматы
 

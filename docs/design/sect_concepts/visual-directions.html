@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Секта · пять визуальных направлений</title>
+<style>
+  :root{
+    --paper:#eee6d5; --paper-warm:#e5dcc9; --paper-card:#e9e1d1; --line:#c5b89f;
+    --ink:#3f4c47; --ink-soft:#7b7160; --ink-faint:#8a7d69;
+    --jade:#428176; --gold:#a2833f; --cinnabar:#a5402f;
+    --lacquer:#15120f; --lacquer-2:#1e1a16; --lacquer-line:#3a322a;
+    --lacquer-gold:#c9a34e; --lacquer-text:#d8cdb7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#20201d;color:#ddd5c4;
+       font:15px/1.6 "Georgia","Iowan Old Style",serif;padding:38px 22px 90px}
+  .wrap{max-width:1000px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:.4px;color:#f0e7d3}
+  .lede{color:#9c9382;margin:0 0 34px;max-width:70ch}
+  section{margin:0 0 54px}
+  h2{font-size:19px;margin:0 0 2px;color:#f0e7d3}
+  h2 b{color:var(--lacquer-gold);font-weight:normal}
+  .verdict{color:#9c9382;margin:0 0 14px;max-width:78ch;font-size:14px}
+  .frame{border:1px solid #4a443a;border-radius:12px;overflow:hidden;
+         box-shadow:0 14px 34px rgba(0,0,0,.45)}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;font-size:13px}
+  .plus,.minus{padding:9px 12px;border-radius:9px;line-height:1.5}
+  .plus{background:#1e2a24;color:#96bda9;border:1px solid #2d4238}
+  .minus{background:#2b211f;color:#c79a8d;border:1px solid #43302c}
+
+  /* ---------------- общий каркас макета ---------------- */
+  .shot{height:430px;display:flex;font-size:12px;line-height:1.45}
+  .side{width:250px;flex:none;padding:16px 14px;border-right:1px solid var(--line)}
+  .main{flex:1;padding:16px 18px;overflow:hidden}
+  .cap{font-size:9px;letter-spacing:1.3px;font-weight:bold;text-transform:uppercase}
+
+  /* ---------------- A. тушь и бумага ---------------- */
+  .a{background:var(--paper);color:var(--ink)}
+  .a .side{background:var(--paper-warm)}
+  .a .cap{color:#8a7d69}
+  .a .elder{font-size:16px;font-weight:bold;color:#2c433d;margin:4px 0 2px}
+  .a .sub{color:#8a7d69;font-size:11px;margin-bottom:14px}
+  .a .att{background:#d9cfba;border:1px solid #b7a78b;border-radius:9px;padding:8px 10px;margin-bottom:12px}
+  .a .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--gold);margin-right:4px}
+  .a .dot.off{background:#c3b7a3}
+  .a .row{background:var(--paper-card);border:1px solid var(--line);border-radius:10px;
+          padding:9px 11px;margin-bottom:8px}
+  .a .row.act{border-color:var(--jade);border-width:2px;background:#e0d6bd}
+  .a .nm{font-weight:bold;color:#3f4c47}
+  .a .meta{color:#8a7d69;font-size:11px}
+  .a .bar{height:7px;border-radius:4px;background:#c8bead;margin-top:6px;overflow:hidden}
+  .a .bar i{display:block;height:100%;background:var(--jade)}
+  .a .chron{color:#7b7160;font-size:11.5px;margin:5px 0}
+  .a .chron b{color:#3f4c47}
+
+  /* ---------------- B. свиток хроники ---------------- */
+  .b{background:#efe7d6;color:#3b352c;position:relative}
+  .b .scroll{max-width:640px;margin:0 auto;padding:14px 34px 0;position:relative;height:100%}
+  .b .scroll:before,.b .scroll:after{content:"";position:absolute;top:0;bottom:0;width:14px;
+    background:linear-gradient(90deg,#d9cdb4,#efe7d6)}
+  .b .scroll:before{left:0}
+  .b .scroll:after{right:0;transform:scaleX(-1)}
+  .b .season{text-align:center;margin:2px 0 14px}
+  .b .season .y{font-size:20px;letter-spacing:5px;color:#5c5344}
+  .b .season .d{font-size:10px;letter-spacing:2.5px;color:#9d9280}
+  .b .rule{height:1px;background:#cbbda3;margin:10px 0 14px}
+  .b .entry{position:relative;padding:0 0 13px 0;margin-left:34px}
+  .b .entry p{margin:0;font-size:13px;line-height:1.65;color:#463f34}
+  .b .entry .who{color:#7a2f22;font-weight:bold}
+  .b .seal{position:absolute;left:-40px;top:-1px;width:27px;height:27px;border-radius:4px;
+    border:1.6px solid #a5402f;color:#a5402f;display:flex;align-items:center;justify-content:center;
+    font-size:13px;opacity:.85}
+  .b .thread{position:absolute;left:-27px;top:26px;bottom:-4px;width:1px;background:#d6b3a6}
+  .b .choice{display:inline-block;margin-top:6px;border-bottom:1.5px dotted #a2833f;color:#7c5f22;cursor:pointer}
+  .b .foot{position:absolute;bottom:12px;left:34px;right:34px;color:#9a9280;font-size:10px;
+    display:flex;justify-content:space-between}
+
+  /* ---------------- C. гора в разрезе ---------------- */
+  .c{background:linear-gradient(#e8e2d2,#dcd4c0);color:#3b352c;position:relative;overflow:hidden}
+  .c svg{position:absolute;inset:0;width:100%;height:100%}
+  .c .hud{position:absolute;left:16px;top:14px;z-index:2}
+  .c .hudname{font-size:15px;font-weight:bold;color:#3a473f}
+  .c .hudsub{font-size:10px;color:#7f7666}
+  .c .tip{position:absolute;z-index:3;background:#f3ecdb;border:1px solid #bda98a;border-radius:8px;
+    padding:6px 9px;font-size:11px;color:#4a4438;box-shadow:0 5px 14px rgba(80,66,44,.22)}
+  .c .tip b{color:#2f453e}
+
+  /* ---------------- D. стена имён ---------------- */
+  .d{background:#221c17;color:#d9cdb4}
+  .d .wallwrap{padding:20px 22px;height:100%;display:flex;flex-direction:column}
+  .d .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:13px;margin-top:14px}
+  .d .tab{border-radius:5px 5px 2px 2px;padding:12px 6px 10px;text-align:center;
+    background:linear-gradient(#3a2f26,#2b231c);border:1px solid #4b3c30;position:relative}
+  .d .tab .n{writing-mode:vertical-rl;font-size:15px;letter-spacing:5px;color:#e8d7ae;
+    margin:0 auto;height:96px}
+  .d .tab .r{font-size:9px;color:#9a8a6a;margin-top:6px}
+  .d .tab.live{box-shadow:0 0 22px rgba(214,169,84,.30);border-color:#7a6038}
+  .d .tab.live:after{content:"";position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);
+    width:5px;height:5px;border-radius:50%;background:#e0b45e;box-shadow:0 0 10px #e0b45e}
+  .d .tab.dead{opacity:.32;filter:grayscale(1)}
+  .d .tab.dead .n{color:#8f8474}
+  .d .lbl{font-size:9px;letter-spacing:1.4px;color:#8a7a5f;text-transform:uppercase}
+
+  /* ---------------- E. тушь по чёрному лаку ---------------- */
+  .e{background:radial-gradient(120% 90% at 50% 0%,#221d18,var(--lacquer));color:var(--lacquer-text)}
+  .e .scroll{max-width:640px;margin:0 auto;padding:16px 34px 0;height:100%;position:relative}
+  .e .season .y{font-size:20px;letter-spacing:5px;color:var(--lacquer-gold)}
+  .e .season{text-align:center;margin:2px 0 14px}
+  .e .season .d{font-size:10px;letter-spacing:2.5px;color:#8e8171}
+  .e .rule{height:1px;background:var(--lacquer-line);margin:10px 0 14px}
+  .e .entry{position:relative;padding:0 0 13px 0;margin-left:34px}
+  .e .entry p{margin:0;font-size:13px;line-height:1.65;color:#cfc4ae}
+  .e .entry .who{color:#d97a5e;font-weight:bold}
+  .e .seal{position:absolute;left:-40px;top:-1px;width:27px;height:27px;border-radius:4px;
+    border:1.6px solid #b8503a;color:#c9583f;display:flex;align-items:center;justify-content:center;font-size:13px}
+  .e .thread{position:absolute;left:-27px;top:26px;bottom:-4px;width:1px;background:#4a3a30}
+  .e .choice{display:inline-block;margin-top:6px;border-bottom:1.5px dotted var(--lacquer-gold);color:#d7b877}
+  .e .choice{display:inline-block;margin-top:6px;border-bottom:1.5px dotted var(--lacquer-gold);color:#d7b877}
+  .e .foot{position:absolute;bottom:12px;left:34px;right:34px;color:#6f6656;font-size:10px;
+    display:flex;justify-content:space-between}
+  .note{margin-top:40px;padding:16px 18px;border:1px solid #4a443a;border-radius:10px;background:#252420;
+        color:#b9b0a0;font-size:13.5px;line-height:1.65}
+  .note b{color:#e8dcc2}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>«Секта» · пять визуальных направлений</h1>
+<p class="lede">Во всех пяти макетах одни и те же данные — четырнадцатая осень маленькой секты, семь учеников, три единицы внимания старейшины. Сравнивать имеет смысл только так: разница должна быть в ощущении, а не в содержании.</p>
+
+<!-- ======================= A ======================= -->
+<section>
+  <h2>A · <b>Тушь и бумага</b> — продолжение «Пути Вознесения»</h2>
+  <p class="verdict">Ровно тот язык, что уже написан: рисовая бумага, нефрит, карточки-полосы. Секта читается как список учеников с прогрессом.</p>
+  <div class="frame"><div class="shot a">
+    <div class="side">
+      <div class="cap">СТАРЕЙШИНА</div>
+      <div class="elder">Хэ Цзинъюань</div>
+      <div class="sub">61 год · Возведение основания · 14-я осень</div>
+      <div class="att">
+        <div class="cap" style="margin-bottom:5px">ВНИМАНИЕ ЗА СЕЗОН</div>
+        <div><span class="dot"></span><span class="dot"></span><span class="dot off"></span> 2 из 3 осталось</div>
+      </div>
+      <div class="cap" style="margin-bottom:6px">ХРАНИЛИЩЕ</div>
+      <div class="meta">Пилюли 1 · Камни 4 · Травы 22</div>
+    </div>
+    <div class="main">
+      <div class="cap" style="color:#8a7d69;margin-bottom:9px">УЧЕНИКИ</div>
+      <div class="row act"><div class="nm">Линь Шу <span class="meta">· 19 лет · Закалка тела 7</span></div>
+        <div class="meta">Стойка каменного моста · закреплено вами</div><div class="bar"><i style="width:72%"></i></div></div>
+      <div class="row"><div class="nm">Мо Цзянь <span class="meta">· 23 года · Собирание Ци 2</span></div>
+        <div class="meta">Переписывает сутры · сам</div><div class="bar"><i style="width:38%"></i></div></div>
+      <div class="row"><div class="nm">Бай Юэ <span class="meta">· 17 лет · Закалка тела 4</span></div>
+        <div class="meta">Сторожит кладбище · сам</div><div class="bar"><i style="width:55%"></i></div></div>
+      <div class="row"><div class="nm">У Дэ <span class="meta">· 26 лет · Собирание Ци 4</span></div>
+        <div class="meta">Варит отвар · сам</div><div class="bar"><i style="width:20%"></i></div></div>
+      <div class="cap" style="color:#8a7d69;margin:12px 0 6px">ХРОНИКА ОСЕНИ</div>
+      <div class="chron"><b>Линь Шу</b> второй раз отказался спускаться к реке.</div>
+      <div class="chron"><b>Мо Цзянь</b> и <b>Линь Шу</b> заспорили о старшинстве.</div>
+    </div>
+  </div></div>
+  <div class="cols">
+    <div class="plus">Стоимость почти нулевая: компоненты написаны. Узнаваемо, проверено, читаемо.</div>
+    <div class="minus">Две игры выглядят одной. Список карточек с полосами — это ровно та таблица, которой секта не должна становиться.</div>
+  </div>
+</section>
+
+<!-- ======================= B ======================= -->
+<section>
+  <h2>B · <b>Свиток хроники</b> — рекомендуемая основа</h2>
+  <p class="verdict">Главный экран — свиток, который разматывается вниз. Сезон дописывает лист. Решения принимаются прямо в тексте: подчёркнутая строка раскрывается в выбор. Печати на полях ставятся там, где случилось важное, и связывают записи об одном человеке.</p>
+  <div class="frame"><div class="shot b">
+    <div class="scroll">
+      <div class="season"><div class="y">ЧЕТЫРНАДЦАТАЯ ОСЕНЬ</div><div class="d">СЕКТА ЗЕЛЁНОГО ТРОСТНИКА · СЕМЕРО</div></div>
+      <div class="rule"></div>
+      <div class="entry"><div class="seal">身</div><div class="thread"></div>
+        <p><span class="who">Линь Шу</span> довёл Стойку каменного моста до седьмого уровня и второй раз отказался спускаться к реке. Говорит, что вода мешает костям.</p></div>
+      <div class="entry"><div class="seal">爭</div>
+        <p><span class="who">Мо Цзянь</span> и <span class="who">Линь Шу</span> заспорили о старшинстве. Спор кончился у ворот, разнимали трое.<br>
+        <span class="choice">→ вмешаться, пока не дошло до крови</span></p></div>
+      <div class="entry"><div class="seal">丹</div>
+        <p><span class="who">У Дэ</span> прорвался на четвёртую ступень Собирания Ци. Просит пилюлю на следующий — пилюля в хранилище одна.<br>
+        <span class="choice">→ отдать · оставить · обещать</span></p></div>
+      <div class="entry"><div class="seal" style="opacity:.45">終</div>
+        <p style="color:#6d6558"><span class="who" style="color:#8a5a4c">Старая Хэ</span> умерла на восемьдесят первом году, не дойдя до Основания. Лампу зажёг Мо Цзянь, хотя должен был Линь Шу.</p></div>
+      <div class="foot"><span>внимание: 2 из 3</span><span>пилюли 1 · камни 4 · травы 22</span></div>
+    </div>
+  </div></div>
+  <div class="cols">
+    <div class="plus">Хроника перестаёт быть отчётом и становится артефактом. Текст и так главный контент — здесь он получает форму. Дёшево: бумага, шрифт, печати.</div>
+    <div class="minus">Нужен русский шрифт с характером. Без печатей и полей свиток быстро станет монотонной стеной текста.</div>
+  </div>
+</section>
+
+<!-- ======================= C ======================= -->
+<section>
+  <h2>C · <b>Гора в разрезе</b></h2>
+  <p class="verdict">Вертикальный срез подворья: терраса за террасой, зал за залом. Ученики — фигурки, которые сами переходят между местами по сезонам. Смотришь не на список, а на место.</p>
+  <div class="frame"><div class="shot c">
+    <svg viewBox="0 0 900 430" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#e9e3d3"/><stop offset="1" stop-color="#d7cfba"/></linearGradient>
+        <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#cfc6ae"/><stop offset="1" stop-color="#b2a68c"/></linearGradient>
+      </defs>
+      <rect width="900" height="430" fill="url(#sky)"/>
+      <path d="M0 430 L0 300 L110 250 L200 262 L300 190 L420 150 L470 96 L520 60 L580 108 L690 168 L790 210 L900 250 L900 430Z"
+            fill="url(#rock)" opacity=".95"/>
+      <path d="M0 430 L0 330 L140 300 L260 316 L380 268 L520 240 L640 268 L780 300 L900 320 L900 430Z"
+            fill="#a89a7d" opacity=".55"/>
+      <g stroke="#8b7d63" stroke-width="1.4" fill="none" opacity=".75">
+        <path d="M120 300 L250 288"/><path d="M300 250 L430 226"/><path d="M470 178 L560 158"/>
+        <path d="M250 288 L300 250"/><path d="M430 226 L470 178"/>
+      </g>
+      <g fill="#efe8d6" stroke="#8b7d63" stroke-width="1.2">
+        <rect x="96" y="286" width="120" height="26" rx="3"/>
+        <rect x="286" y="234" width="130" height="26" rx="3"/>
+        <rect x="470" y="160" width="108" height="24" rx="3"/>
+        <rect x="640" y="228" width="96" height="24" rx="3"/>
+      </g>
+      <g fill="#7d705a" opacity=".9">
+        <path d="M92 286 L156 268 L220 286Z"/><path d="M282 234 L351 216 L420 234Z"/>
+        <path d="M466 160 L524 144 L582 160Z"/><path d="M636 228 L688 214 L740 228Z"/>
+      </g>
+      <g fill="#3f4c47">
+        <circle cx="130" cy="278" r="4"/><circle cx="150" cy="279" r="4"/>
+        <circle cx="330" cy="226" r="4"/><circle cx="352" cy="227" r="4"/><circle cx="374" cy="226" r="4"/>
+        <circle cx="512" cy="152" r="4"/>
+        <circle cx="676" cy="220" r="4" opacity=".38"/>
+      </g>
+      <g stroke="#4f7c68" stroke-width="1" fill="none" opacity=".5">
+        <path d="M512 148 q6 -14 0 -26"/><path d="M330 222 q5 -12 0 -22"/>
+      </g>
+    </svg>
+    <div class="hud"><div class="hudname">Секта Зелёного Тростника</div>
+      <div class="hudsub">четырнадцатая осень · семеро · внимание 2 из 3</div></div>
+    <div class="tip" style="left:225px;top:196px"><b>Зал сутр</b> · трое<br>Мо Цзянь, Тан Фэй, Цзи Ань</div>
+    <div class="tip" style="left:432px;top:96px"><b>Верхняя площадка</b> · один<br>Линь Шу, седьмой уровень стойки</div>
+    <div class="tip" style="left:600px;top:262px;opacity:.65"><b>Могильник</b><br>Старая Хэ, восемьдесят один год</div>
+  </div></div>
+  <div class="cols">
+    <div class="plus">Мгновенно читается как игра, а не как таблица. У секты появляется тело, которое можно достраивать: новый зал — новая возможность.</div>
+    <div class="minus">Самый дорогой по арту. Без хороших фигурок и анимации превращается в схему; в тексте хронике здесь тесно.</div>
+  </div>
+</section>
+
+<!-- ======================= D ======================= -->
+<section>
+  <h2>D · <b>Стена имён</b></h2>
+  <p class="verdict">Стена храма предков. Табличка на каждого: живые светятся тёплым, умершие тускнеют и остаются навсегда. Через двадцать сезонов половина стены — мёртвые, и это главный визуальный эффект игры.</p>
+  <div class="frame"><div class="shot d">
+    <div class="wallwrap">
+      <div class="lbl">Секта Зелёного Тростника · четырнадцатая осень · внимание 2 из 3</div>
+      <div class="grid">
+        <div class="tab live"><div class="n">林 樹</div><div class="r">19 · Закалка 7</div></div>
+        <div class="tab live"><div class="n">莫 劍</div><div class="r">23 · Ци 2</div></div>
+        <div class="tab live"><div class="n">白 月</div><div class="r">17 · Закалка 4</div></div>
+        <div class="tab live"><div class="n">吳 德</div><div class="r">26 · Ци 4</div></div>
+        <div class="tab dead"><div class="n">何 蘭</div><div class="r">81 · не дошла</div></div>
+        <div class="tab live"><div class="n">季 安</div><div class="r">21 · Закалка 5</div></div>
+        <div class="tab dead"><div class="n">唐 飛</div><div class="r">24 · прорыв</div></div>
+        <div class="tab live"><div class="n">石 屏</div><div class="r">18 · Закалка 2</div></div>
+        <div class="tab dead"><div class="n">周 硯</div><div class="r">67 · старость</div></div>
+        <div class="tab dead"><div class="n">趙 巖</div><div class="r">33 · ушёл</div></div>
+        <div class="tab dead"><div class="n">孫 白</div><div class="r">29 · дуэль</div></div>
+        <div class="tab dead"><div class="n">陳 露</div><div class="r">74 · старость</div></div>
+      </div>
+      <div style="margin-top:auto;padding-top:14px;color:#8a7a5f;font-size:11px">
+        Живых семеро. На стене двенадцать. Ни одна табличка не снимается.</div>
+    </div>
+  </div></div>
+  <div class="cols">
+    <div class="plus">Очень дёшево. Сильнейшая эмоция от смерти из всех вариантов и идеальный носитель для метапетли с наследованием.</div>
+    <div class="minus">Статично. Как единственный экран не вытянет — это реестр, а не игра.</div>
+  </div>
+</section>
+
+<!-- ======================= E ======================= -->
+<section>
+  <h2>E · <b>Тушь по чёрному лаку</b> — свиток B в другой палитре</h2>
+  <p class="verdict">Не отдельная композиция, а смена палитры: золото и киноварь по глубокому чёрному. Все приёмы переносятся без изменений, но глаз сразу понимает, что это другая игра. Секта — это ночь, лампа и чужие тайны.</p>
+  <div class="frame"><div class="shot e">
+    <div class="scroll">
+      <div class="season"><div class="y">ЧЕТЫРНАДЦАТАЯ ОСЕНЬ</div><div class="d">СЕКТА ЗЕЛЁНОГО ТРОСТНИКА · СЕМЕРО</div></div>
+      <div class="rule"></div>
+      <div class="entry"><div class="seal">身</div><div class="thread"></div>
+        <p><span class="who">Линь Шу</span> довёл Стойку каменного моста до седьмого уровня и второй раз отказался спускаться к реке. Говорит, что вода мешает костям.</p></div>
+      <div class="entry"><div class="seal">爭</div>
+        <p><span class="who">Мо Цзянь</span> и <span class="who">Линь Шу</span> заспорили о старшинстве. Спор кончился у ворот, разнимали трое.<br>
+        <span class="choice">→ вмешаться, пока не дошло до крови</span></p></div>
+      <div class="entry"><div class="seal">丹</div>
+        <p><span class="who">У Дэ</span> прорвался на четвёртую ступень Собирания Ци. Просит пилюлю на следующий — пилюля в хранилище одна.<br>
+        <span class="choice">→ отдать · оставить · обещать</span></p></div>
+      <div class="entry"><div class="seal" style="opacity:.4">終</div>
+        <p style="color:#8a8071"><span class="who" style="color:#a4614c">Старая Хэ</span> умерла на восемьдесят первом году, не дойдя до Основания. Лампу зажёг Мо Цзянь, хотя должен был Линь Шу.</p></div>
+      <div class="foot"><span>внимание: 2 из 3</span><span>пилюли 1 · камни 4 · травы 22</span></div>
+    </div>
+  </div></div>
+  <div class="cols">
+    <div class="plus">Отделяет секту от «Пути Вознесения» одним движением, ничего не переписывая. Ночная палитра точно попадает в тон: тайны, лампа, чужие судьбы.</div>
+    <div class="minus">Тёмный фон беспощаднее к типографике и требует аккуратной работы с контрастом. Долгие сессии на чёрном утомляют сильнее.</div>
+  </div>
+</section>
+
+<div class="note">
+  <b>Моя рекомендация — B + D + E.</b> Свиток как главный экран, стена имён как реестр учеников, чёрный лак как палитра. Свиток даёт чтение и решения в одном месте, стена даёт память и смерть, палитра отделяет секту от инкременталки так, что глазу не надоест. <br><br>
+  <b>C стоит держать в резерве.</b> Гора красива и сразу читается как игра, но она дороже всех по арту и хуже всех вмещает текст — а текст здесь главный. Если секта заработает, гора станет её вторым экраном: свиток отвечает «что случилось», гора — «где кто находится».<br><br>
+  <b>A я бы не брал.</b> Не потому что плохо выглядит, а потому что список карточек с полосами — это ровно та таблица из семи строк, в которую секта не должна превратиться. Форма подсказывает поведение.
+</div>
+
+</div>
+</body>
+</html>

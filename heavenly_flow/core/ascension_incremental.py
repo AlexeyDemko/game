@@ -71,6 +71,15 @@ from core.ascension.paths import (
     PATHS,
     REALMS,
 )
+from core.ascension.texts import death_cause
+from core.ascension.telemetry import (
+    STATE_BLOCKED,
+    STATE_DEAD,
+    STATE_IDLE,
+    STATE_PAUSED,
+    STATE_RUNNING,
+    NullTelemetry,
+)
 from core.ascension.resources import (
     ATTRIBUTE_DISPLAY,
     ATTRIBUTE_IDS,
@@ -120,7 +129,7 @@ class AscensionIncrementalState:
     def __init__(self, save_path: Path, *, activities: Iterable[ActivityDefinition] = ACTIVITIES,
                  discoveries=DISCOVERIES, clock: Callable[[], float] = time.time,
                  offline_cap_seconds: float = OFFLINE_CAP_SECONDS,
-                 seconds_per_year: float = SECONDS_PER_YEAR) -> None:
+                 seconds_per_year: float = SECONDS_PER_YEAR, telemetry=None) -> None:
         self.save_path = Path(save_path)
         self.activities = tuple(activities)
         self.activity_by_id = {row.definition_id: row for row in self.activities}
@@ -136,6 +145,10 @@ class AscensionIncrementalState:
         # Pause is a session control, never persisted: a save that remembers it
         # would silently freeze a returning player's life.
         self.paused = False
+        # Off by default: the model must stay a pure object for tests and for
+        # the sect layer, which will run many of these at once.
+        self.telemetry = telemetry or NullTelemetry()
+        self._blocked_now = False
         # Closed-time catch-up runs once at load; doctrines that reward absence
         # are the only place this flag matters.
         self._offline_catchup = False
@@ -554,6 +567,7 @@ class AscensionIncrementalState:
         self.data["activeActivityId"] = definition.definition_id
         self.data["activeProgressSeconds"] = 0.0
         self.data["lastUpdatedUtc"] = float(self.clock())
+        self.telemetry.event("activity", id=definition.definition_id, age=round(self.age_years(), 1))
         self.save()
         return True, f"Выбрано: {definition.name}. Остальные полосы остановлены."
 
@@ -620,8 +634,11 @@ class AscensionIncrementalState:
         if self.paused:
             # Paused time is consumed, not banked: closed time is counted from
             # the moment the window closed, never from the moment of pausing.
+            self.telemetry.spend(elapsed, STATE_PAUSED)
             return []
         if elapsed <= 0 or self.data.get("dead"):
+            if elapsed > 0:
+                self.telemetry.spend(elapsed, STATE_DEAD)
             return []
         events: list[dict] = []
         active_id = str(self.data.get("activeActivityId", ""))
@@ -651,6 +668,10 @@ class AscensionIncrementalState:
         self._refresh_discoveries(events)
         self._refresh_origins(events)
         self.data["supportArtId"] = self.support_art()[0]
+        self._account(applied, definition)
+        for row in events:
+            if row["type"] in ("discovery", "rumor", "origin"):
+                self.telemetry.event(row["type"], title=row["title"], age=round(self.age_years(), 1))
         remaining = self.years_remaining()
         for threshold in (10, 3, 1):
             marker = f"life:{threshold}"
@@ -659,10 +680,30 @@ class AscensionIncrementalState:
                 events.append({"type": "age_warning", "title": "Нить жизни истончается", "detail": f"До предела жизни осталось около {threshold} лет."})
         if applied + 1e-8 >= remaining_seconds:
             self.data["dead"] = True
-            self.data["deathCause"] = "Срок смертного тела исчерпан."
+            self.data["deathCause"] = self._death_cause()
             self.data["activeActivityId"] = ""
             events.append({"type": "death", "title": "Жизнь завершена", "detail": self.data["deathCause"]})
+            self.telemetry.event("death", age=round(self.age_years(), 1), realm=self.realm_index(),
+                                 life=int(self.data["rebirths"]) + 1, cause=self.data["deathCause"])
         return events[-10:]
+
+    def _death_cause(self) -> str:
+        return death_cause(self.realm_index(), str(self.data.get("matrixCellId", "")),
+                           str(self.data.get("techniqueId", "")), self.age_years(), self.lifespan_years())
+
+    def _account(self, seconds: float, definition: ActivityDefinition | None) -> None:
+        """Where the seconds actually went. The only honest source for balance."""
+        if seconds <= 0:
+            return
+        if definition is None:
+            self.telemetry.spend(seconds, STATE_IDLE)
+            return
+        blocked = bool(self._missing_costs(definition))
+        if blocked != self._blocked_now:
+            self._blocked_now = blocked
+            self.telemetry.event("blocked_start" if blocked else "blocked_end",
+                                 id=definition.definition_id, age=round(self.age_years(), 1))
+        self.telemetry.spend(seconds, STATE_BLOCKED if blocked else STATE_RUNNING, definition.definition_id)
 
     # ------------------------------------------------------------- path/realm
 
@@ -693,6 +734,7 @@ class AscensionIncrementalState:
         if not option or not option["eligible"]:
             return False, "Основа для этого пути ещё не подготовлена."
         self.data["pendingPathId"] = path_id
+        self.telemetry.event("path", id=path_id, age=round(self.age_years(), 1))
         self.save()
         return True, f"Для прорыва выбран {PATHS[path_id]['name']}."
 
@@ -797,6 +839,7 @@ class AscensionIncrementalState:
             return False, f"Не хватает: {definition['name'].lower()} требует {', '.join(LABELS.get(key, key) for key in definition['cost'])}."
         prepared.append(definition["id"])
         self.data["preparedAids"] = prepared
+        self.telemetry.event("aid", id=definition["id"])
         self.save()
         return True, f"{definition['name']}: подготовлено. {definition['price']}"
 
@@ -869,6 +912,8 @@ class AscensionIncrementalState:
         target = technique_by_id()[contract["targetId"]]
         self.data["resources"]["fragments"] = max(0.0, self.resource("fragments") - target.fragments)
         self.data["techniqueId"] = target.definition_id
+        self.telemetry.event("technique", id=target.definition_id, age=round(self.age_years(), 1),
+                             life=int(self.data["rebirths"]) + 1)
         self.save()
         return True, f"Техника восстановлена: {target.name}. {target.strength}"
 
@@ -886,6 +931,7 @@ class AscensionIncrementalState:
         self.data["usedDevour"] = True
         self.data["attributes"]["insight"] = self.attribute("insight") + 220 * quality
         self.data["daoPoints"] = int(self.data["daoPoints"]) + 2 * quality
+        self.telemetry.event("devour", quality=quality)
         self.save()
         return True, f"Основание съедено. Постижение +{220 * quality}, Дао +{2 * quality}."
 
@@ -976,6 +1022,12 @@ class AscensionIncrementalState:
             self.data["sublevel"] = self.sublevel() + 1
         if was_major:
             self._consume_aids()
+        self.telemetry.event("breakthrough", realm=self.realm_index(), sublevel=self.sublevel(),
+                             age=round(self.age_years(), 1), result=self.breakthrough_result_name())
+        if self.realm_index() != old_realm:
+            self.telemetry.event("realm_reached", realm=self.realm_index(),
+                                 name=REALMS[self.realm_index()][0], age=round(self.age_years(), 1),
+                                 life=int(self.data["rebirths"]) + 1)
         self.save()
         return True, f"Прорыв завершён: {self.breakthrough_result_name()}."
 
@@ -1045,7 +1097,10 @@ class AscensionIncrementalState:
             return False, "Эта жизнь ещё не оставила следа в Дао."
         now = float(self.clock())
         chronicle = list(self.data.get("chronicle", []))
-        chronicle.insert(0, self._life_summary(gain))
+        summary = self._life_summary(gain)
+        summary_realm, summary_age = summary["realm"], summary["age"]
+        summary_technique = summary["technique"]
+        chronicle.insert(0, summary)
         known = set(self.data.get("knownMilestones", [])) | set(self.dao_breakdown()["milestones"])
         discovered = set(self.data.get("discoveredPaths", []))
         if self.data.get("pathId"):
@@ -1079,6 +1134,8 @@ class AscensionIncrementalState:
         dowry = int(self.data["metaUpgrades"].get("mortal_dowry", 0))
         self.data["resources"]["copper"] = dowry * 35
         self.data["resources"]["herbs"] = dowry
+        self.telemetry.event("rebirth", life=int(retained["rebirths"]), dao=gain,
+                             realm=summary_realm, age=summary_age, technique=summary_technique)
         origin = self._apply_origin(str(retained["nextOriginId"]))
         memories = self._apply_memories(list(retained["nextMemories"]), remembered_rumors)
         self.data["resources"]["copper"] = self.resource("copper") + int(self.data["metaUpgrades"].get("merchant_debt", 0)) * 45
@@ -1116,6 +1173,7 @@ class AscensionIncrementalState:
         if origin.definition_id not in self.data.get("unlockedOrigins", ["pauper"]):
             return False, "Это рождение ещё не открыто прожитой жизнью."
         self.data["nextOriginId"] = origin.definition_id
+        self.telemetry.event("origin", id=origin.definition_id)
         self.save()
         return True, f"Следующее рождение: {origin.name}."
 
@@ -1177,6 +1235,7 @@ class AscensionIncrementalState:
             return False, f"Душа удержит только {self.memory_slots()} воспоминание(й)."
         chosen.append(definition.definition_id)
         self.data["nextMemories"] = chosen
+        self.telemetry.event("memory", id=definition.definition_id)
         self.save()
         return True, f"{definition.name}: будет помниться."
 
@@ -1214,6 +1273,7 @@ class AscensionIncrementalState:
             return False, f"Нужно {cost} оч. Дао."
         self.data["daoPoints"] -= cost
         self.data["metaUpgrades"][upgrade_id] = level + 1
+        self.telemetry.event("legacy", id=upgrade_id, rank=level + 1)
         self.save()
         return True, f"{definition['name']}: ранг {level + 1}."
 

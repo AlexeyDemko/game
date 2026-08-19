@@ -6,11 +6,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Property, QStandardPaths, QTimer, Signal, Slot
 
+from core.ascension.telemetry import SessionTelemetry
 from core.ascension_incremental import AscensionIncrementalState
 
 
 def default_ascension_save_path() -> Path:
     return Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)) / "ascension-path.json"
+
+
+def default_telemetry_path() -> Path:
+    """Sits next to the save and never leaves the machine."""
+    return default_ascension_save_path().with_name("ascension-telemetry.jsonl")
 
 
 class AscensionBridge(QObject):
@@ -22,7 +28,11 @@ class AscensionBridge(QObject):
 
     def __init__(self, save_path: Path | None = None, parent: QObject | None = None, *, model=None):
         super().__init__(parent)
-        self.model = model or AscensionIncrementalState(save_path or default_ascension_save_path())
+        if model is None:
+            target = save_path or default_ascension_save_path()
+            telemetry = SessionTelemetry(target.with_name("ascension-telemetry.jsonl"))
+            model = AscensionIncrementalState(target, telemetry=telemetry)
+        self.model = model
         self._last_save_second = -1
         self._timer = QTimer(self)
         self._timer.setInterval(250)
@@ -130,6 +140,8 @@ class AscensionBridge(QObject):
     def saveNow(self) -> None:
         self.model.advance_to()
         self.model.save()
+        self.model.telemetry.event("session_end")
+        self.model.telemetry.flush()
 
     def _tick(self) -> None:
         events = self.model.advance_to()

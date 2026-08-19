@@ -23,8 +23,16 @@ REBIRTH_SPEED_STEP = 0.18
 
 
 def xp_required(level: int) -> float:
-    """Experience for the next level of an activity."""
-    return 8.0 * (level + 1) * (1.045 ** level)
+    """Experience for the next level of an activity.
+
+    Cheap start, expensive depth. Almost every gate in the game — path
+    requirements, discovery conditions, attainment quality — is keyed on an
+    activity *level*, so a curve that costs a whole first life to reach level
+    three locks the design away from the player. The multiplier is small and
+    the exponent large: the first three levels arrive inside one life, level
+    ten is a project spanning several.
+    """
+    return 3.0 * (level + 1) * (1.09 ** level)
 
 
 def rank_bonus(rank: int, amount: float) -> float:

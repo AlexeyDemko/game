@@ -57,17 +57,26 @@ DISCOVERIES = (
         "Двор лекаря принимает тебя: горькие корни теперь узнаются на ощупь, "
         "и с той же охапки тростника выходит больше годного сырья.",
         Any(ActivityCycles("gather_herbs", 40), ActivityCycles("sweep_clinic", 25)),
-        All(ActivityLevel("gather_herbs", 4), AttributeAtLeast("insight", 10)),
+        # Двор лекаря обещает ученичество не меньше, чем сбор тростника, — значит
+        # и приводить к нему должен. Раньше слух приходил от метлы, а понимание
+        # выдавалось только за траву, и ветвь молча упиралась в стену.
+        Any(All(ActivityLevel("gather_herbs", 4), AttributeAtLeast("insight", 10)),
+            All(ActivityLevel("sweep_clinic", 6), AttributeAtLeast("insight", 10))),
         unlocks=("herb_lore",), bonuses={"herbs_yield": .18},
     ),
     # 2
     DiscoveryDefinition(
         "spirit_ink", "Духовная тушь", "craft",
         "Тушь в лавке серая, а в свитках старых мастеров до сих пор живая.",
-        "Дело не в саже: в состав шла капля звериной эссенции. Знак, написанный такой тушью, "
-        "держится не на бумаге, а на том, что под ней.",
+        "Дело не в саже: в состав шла капля звериной эссенции — добытая на охоте или "
+        "купленная на ночном рынке. Знак, написанный такой тушью, держится не на бумаге, "
+        "а на том, что под ней.",
         ActivityCycles("collate_chapters", 30),
-        All(ActivityLevel("collate_chapters", 4), ResourceAtLeast("beast_blood", 1)),
+        # Эссенцию можно добыть самому или купить у тех, кто не спрашивает имени.
+        # Без второго пути письмена были заперты за телесной ветвью, а писцу с
+        # телом ×0.7 туда дороги нет.
+        All(ActivityLevel("collate_chapters", 4),
+            Any(ResourceAtLeast("beast_blood", 1), ActivityLevel("night_market", 2))),
         unlocks=("grind_ink",), bonuses={"insight_gain": .06},
     ),
     # 3

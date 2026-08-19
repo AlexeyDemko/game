@@ -154,17 +154,20 @@ SUPPORT_ARTS = (
     SupportArtDefinition(
         "alchemy", "Лекарское искусство и алхимия",
         "Печь, пилюли и терпение. Меняет будущее Ядро на алхимический вариант.",
-        ("herb_lore", "brew_decoction", "refine_pill", "tend_furnace", "moonlight_herbs"),
+        ("gather_herbs", "sweep_clinic", "herb_lore", "brew_decoction", "refine_pill",
+         "tend_furnace", "moonlight_herbs"),
     ),
     SupportArtDefinition(
         "scripts", "Талисманы и формации",
         "Тушь, знаки и разметка. Ведёт к печатям и грозовым ветвям.",
-        ("collate_chapters", "seal_reading", "grind_ink", "draw_talismans", "array_stakes"),
+        ("copy_scriptures", "collate_chapters", "seal_reading", "grind_ink", "draw_talismans",
+         "array_stakes"),
     ),
     SupportArtDefinition(
         "yin", "Погребальные обряды и Инь",
         "Лампа, имена и тишина. Открывает лунные и призрачные ветви.",
-        ("read_names", "grave_lamp", "listen_silence", "bone_washing", "incense_burning"),
+        ("graveyard_watch", "read_names", "grave_lamp", "listen_silence", "bone_washing",
+         "incense_burning"),
     ),
     SupportArtDefinition(
         "trade", "Торговля и поиск редкостей",
@@ -185,7 +188,16 @@ PURE_ART = SupportArtDefinition(
 )
 
 # Below this many combined levels the life has not really learned a craft.
-SUPPORT_ART_THRESHOLD = 6
+#
+# Counted over the whole profession, entry labour included: the boy who sweeps
+# the physician's yard and gathers reeds for him is learning medicine, and the
+# family that decides the doctrine is the one his hands know. Leaving the entry
+# links out made the crafts unreachable — their deeper bars are gated behind
+# levels in exactly those links, so a life paid for the whole chain and the
+# doctrine still read "pure practice". The threshold rises with the wider count
+# so that pure practice stays a real outcome: a life that gathers herbs in
+# passing keeps it, a life that takes the trade loses it.
+SUPPORT_ART_THRESHOLD = 8
 
 
 def leading_support_art(levels: dict[str, int]) -> tuple[str, int]:
