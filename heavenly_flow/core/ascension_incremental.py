@@ -24,6 +24,7 @@ from core.ascension.activities import ACTIVITIES, CATEGORY_TITLES, ActivityDefin
 from core.ascension.balance import (
     ASCENSION_SCHEMA,
     BASE_LIFESPAN,
+    MAX_ACTIVITY_LEVEL,
     MAX_CHRONICLE,
     OFFLINE_CAP_SECONDS,
     REBIRTH_SPEED_CAP,
@@ -54,6 +55,7 @@ from core.ascension.techniques import (
     HYBRID_DISCOVERY,
     HYBRID_ORDER,
     ART_COLUMNS,
+    TECHNIQUES,
     matrix_cell,
     technique_by_id,
 )
@@ -182,6 +184,9 @@ class AscensionIncrementalState:
             "preparedConsumables": {}, "rememberedKnowledge": [], "lifeFlags": {},
             "unlockedOrigins": ["pauper"], "nextOriginId": "pauper",
             "matrixCellId": "", "preparedAids": [], "nextMemories": [], "usedDevour": False,
+            # Знание о судьбах переживает тело: увиденное однажды учение и
+            # восстановленная однажды техника остаются на карте следующей жизни.
+            "attainedCells": [], "attainedTechniques": [],
         }
 
     def _load(self) -> None:
@@ -215,7 +220,7 @@ class AscensionIncrementalState:
         """Schema 3 only adds fields; nothing from a played life is discarded."""
         migrated = dict(payload)
         defaults = self._fresh(float(payload.get("lastUpdatedUtc", self.clock())))
-        for key in ("originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour"):
+        for key in ("originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour", "attainedCells", "attainedTechniques"):
             migrated.setdefault(key, defaults[key])
         migrated["schemaVersion"] = ASCENSION_SCHEMA
         return migrated
@@ -237,7 +242,7 @@ class AscensionIncrementalState:
         for upgrade in META_UPGRADES:
             payload["metaUpgrades"].setdefault(upgrade["id"], 0)
         defaults = self._fresh(float(payload.get("lastUpdatedUtc", self.clock())))
-        for key in ("pathId", "pendingPathId", "ageElapsedSeconds", "dead", "deathCause", "warningsSeen", "attainments", "daoPoints", "totalDaoEarned", "rebirths", "chronicle", "knownMilestones", "discoveredPaths", "lifetimeSeconds", "allTimeSeconds", "originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour"):
+        for key in ("pathId", "pendingPathId", "ageElapsedSeconds", "dead", "deathCause", "warningsSeen", "attainments", "daoPoints", "totalDaoEarned", "rebirths", "chronicle", "knownMilestones", "discoveredPaths", "lifetimeSeconds", "allTimeSeconds", "originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour", "attainedCells", "attainedTechniques"):
             payload.setdefault(key, defaults[key])
         if payload["pathId"] and payload["pathId"] not in PATHS:
             raise ValueError("invalid cultivation path")
@@ -584,12 +589,18 @@ class AscensionIncrementalState:
             self.data.setdefault("lifeFlags", {})[definition.sets_flag] = True
         state = self._activity_state(definition.definition_id)
         state["cycles"] = int(state.get("cycles", 0)) + 1
+        if int(state["level"]) >= MAX_ACTIVITY_LEVEL:
+            state["xp"] = 0.0
+            return
         state["xp"] = float(state.get("xp", 0.0)) + self.activity_xp_multiplier()
         levels = 0
-        while state["xp"] + 1e-9 >= xp_required(int(state["level"])):
+        while (state["xp"] + 1e-9 >= xp_required(int(state["level"]))
+               and int(state["level"]) < MAX_ACTIVITY_LEVEL):
             state["xp"] -= xp_required(int(state["level"]))
             state["level"] = int(state["level"]) + 1
             levels += 1
+        if int(state["level"]) >= MAX_ACTIVITY_LEVEL:
+            state["xp"] = 0.0
         if levels:
             events.append({"type": "activity_level", "title": f"{definition.name} · уровень {state['level']}", "detail": definition.effect})
 
@@ -894,12 +905,35 @@ class AscensionIncrementalState:
             "targetCost": target.fragments if target else 0,
             "canRestore": bool(target) and not reasons,
             "blockedText": ", ".join(reasons),
+            "clues": self.hybrid_clues(),
         }
+
+    def hybrid_clues(self) -> list[dict]:
+        """Сколько улик собрано по каждому гибриду — и какие именно.
+
+        Незакрытая цепочка должна быть видна: три улики, из которых найдены две,
+        — это цель на следующую жизнь, а не молчание.
+        """
+        rows = []
+        definitions = self.discovery_by_id
+        for hybrid_id in HYBRID_ORDER:
+            clues = HYBRID_DISCOVERY[hybrid_id]
+            known = [clue for clue in clues if self.has_discovery(clue)]
+            if not known and not any(self.has_rumor(clue) for clue in clues):
+                continue
+            technique = technique_by_id()[hybrid_id]
+            rows.append({
+                "id": hybrid_id, "name": technique.name,
+                "found": len(known), "total": len(clues),
+                "clueNames": [definitions[clue].name if clue in known else "…" for clue in clues],
+                "complete": len(known) == len(clues),
+            })
+        return rows
 
     def _restoration_target(self) -> str:
         """A hybrid if its clue was understood, otherwise the family scripture."""
         for hybrid_id in HYBRID_ORDER:
-            if self.has_discovery(HYBRID_DISCOVERY[hybrid_id]):
+            if all(self.has_discovery(clue) for clue in HYBRID_DISCOVERY[hybrid_id]):
                 return hybrid_id
         path_id = self.data.get("pathId") or self.data.get("pendingPathId")
         return FAMILY_TECHNIQUE.get(path_id, "")
@@ -912,6 +946,7 @@ class AscensionIncrementalState:
         target = technique_by_id()[contract["targetId"]]
         self.data["resources"]["fragments"] = max(0.0, self.resource("fragments") - target.fragments)
         self.data["techniqueId"] = target.definition_id
+        self._remember_fate("attainedTechniques", target.definition_id)
         self.telemetry.event("technique", id=target.definition_id, age=round(self.age_years(), 1),
                              life=int(self.data["rebirths"]) + 1)
         self.save()
@@ -1013,6 +1048,7 @@ class AscensionIncrementalState:
                 cell = matrix_cell(self.data["pathId"], self.support_art()[0])
                 if cell:
                     self.data["matrixCellId"] = cell.definition_id
+                    self._remember_fate("attainedCells", cell.definition_id)
             if new_realm >= 2:
                 key = "foundation" if new_realm == 2 else "core" if new_realm == 3 else "soul" if new_realm == 4 else ""
                 if key:
@@ -1127,6 +1163,8 @@ class AscensionIncrementalState:
             "unlockedOrigins": list(self.data.get("unlockedOrigins", ["pauper"])),
             "nextOriginId": str(self.data.get("nextOriginId", "pauper")),
             "nextMemories": list(self.data.get("nextMemories", [])),
+            "attainedCells": sorted(set(self.data.get("attainedCells", []))),
+            "attainedTechniques": sorted(set(self.data.get("attainedTechniques", []))),
         }
         remembered_rumors = {key: True for key, value in self.data.get("rumors", {}).items() if value}
         self.data = self._fresh(now)
@@ -1297,6 +1335,63 @@ class AscensionIncrementalState:
     def _number(value: float) -> str:
         return number(value)
 
+    def _remember_fate(self, key: str, value: str) -> None:
+        known = list(self.data.get(key, []))
+        if value and value not in known:
+            known.append(value)
+            self.data[key] = sorted(known)
+
+    def fates(self) -> list[dict]:
+        """Известное, но не достигнутое — то, ради чего начинают следующую жизнь.
+
+        Кодекс говорит о том, что уже понято. Здесь наоборот: силуэт результата,
+        которого у души ещё не было, и одна строка о том, из чего он собирается.
+        Пустые клетки не показываются вовсе — дразнить можно только тем, о чём
+        игрок уже что-то знает.
+        """
+        attained_cells = set(self.data.get("attainedCells", []))
+        attained_techniques = set(self.data.get("attainedTechniques", []))
+        known_paths = set(self.data.get("discoveredPaths", []))
+        if self.data.get("pathId"):
+            known_paths.add(self.data["pathId"])
+        rows = []
+        for (path_id, column), cell in MATRIX.items():
+            if path_id not in known_paths:
+                continue
+            reached = cell.definition_id in attained_cells
+            rows.append({
+                "id": cell.definition_id, "kind": "cell", "name": cell.name,
+                "reached": reached,
+                "hint": f"{PATHS[path_id]['name']} и ремесло: {COLUMN_TITLES[column]}",
+                "strength": cell.strength if reached else "…",
+                "weakness": cell.weakness if reached else "…",
+            })
+        for technique in TECHNIQUES:
+            if technique.definition_id == BROKEN_TREATISE.definition_id:
+                continue
+            clues = HYBRID_DISCOVERY.get(technique.definition_id, ())
+            if clues:
+                if not any(self.has_rumor(clue) or self.has_discovery(clue)
+                           or self.data.get("codex", {}).get(clue) for clue in clues):
+                    continue
+                found = sum(1 for clue in clues if self.has_discovery(clue))
+                hint = f"улик собрано {found} из {len(clues)}"
+            else:
+                family = next((key for key, value in FAMILY_TECHNIQUE.items()
+                               if value == technique.definition_id), "")
+                if family not in known_paths:
+                    continue
+                hint = f"{technique.fragments} фрагментов смысла на пути «{PATHS[family]['name']}»"
+            reached = technique.definition_id in attained_techniques
+            rows.append({
+                "id": technique.definition_id, "kind": "technique", "name": technique.name,
+                "reached": reached, "hint": hint,
+                "strength": technique.strength if reached else "…",
+                "weakness": technique.weakness if reached else "…",
+            })
+        rows.sort(key=lambda row: (row["reached"], row["kind"], row["name"]))
+        return rows
+
     def codex_entries(self) -> list[dict]:
         """Everything the soul knows, including hints it has not solved yet."""
         rows = []
@@ -1336,6 +1431,7 @@ class AscensionIncrementalState:
             active = active_id == definition.definition_id
             unlocked = status["status"] in (STATUS_AVAILABLE, STATUS_BLOCKED)
             progress = float(self.data["activeProgressSeconds"]) / definition.base_seconds if active else 0
+            mastered = int(state["level"]) >= MAX_ACTIVITY_LEVEL
             required_xp = xp_required(int(state["level"]))
             gain_parts = [f"+{self._number(value)} {LABELS.get(key, key)}" for key, value in definition.gains.items()]
             gain_parts += [f"−{self._number(value)} {LABELS.get(key, key)}" for key, value in definition.costs.items()]
@@ -1354,7 +1450,8 @@ class AscensionIncrementalState:
                 "priceText": definition.price, "rumorText": definition.rumor,
                 "active": active, "progress": min(1.0, progress),
                 "level": int(state["level"]), "cycles": int(state.get("cycles", 0)),
-                "xpProgress": min(1.0, float(state["xp"]) / required_xp),
+                "xpProgress": 1.0 if mastered else min(1.0, float(state["xp"]) / required_xp),
+                "mastered": mastered,
                 "cycleSeconds": definition.base_seconds / self.activity_speed(definition),
             })
         upgrades = []
@@ -1404,7 +1501,7 @@ class AscensionIncrementalState:
             "pathDescription": path.get("description", "Занятия этой жизни определят доступные варианты Основания."),
             "attainments": list(self.data.get("attainments", {}).values()),
             "chronicle": list(self.data.get("chronicle", [])),
-            "codex": self.codex_entries(),
+            "codex": self.codex_entries(), "fates": self.fates(),
             "origins": self.origin_options(),
             "memories": self.memory_options(), "memorySlots": self.memory_slots(),
             "technique": self.technique_options(),

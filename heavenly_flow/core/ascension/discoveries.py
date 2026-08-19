@@ -158,6 +158,16 @@ DISCOVERIES = (
         All(ActivityLevel("gather_herbs", 8), ActivityLevel("herb_lore", 3)),
         unlocks=("swamp_cache",),
     ),
+    # 13
+    DiscoveryDefinition(
+        "storm_stance", "Стойка под грозой", "technique",
+        "В грозу стойка держится легче, чем в ясный день. Так не должно быть.",
+        "Удар грома идёт не по телу, а сквозь него, если меридианы открыты вовремя. "
+        "Стойка держит, меридиан ведёт — не хватает только знака, который свяжет одно с другим.",
+        ActivityCycles("horse_stance", 60),
+        All(ActivityLevel("horse_stance", 5), ActivityLevel("meridian_cycle", 4)),
+        bonuses={"body_gain": .06}, codex_group="technique",
+    ),
     # 11
     DiscoveryDefinition(
         "reed_song", "Полый стебель", "hybrid",

@@ -119,10 +119,15 @@ FAMILY_TECHNIQUE = {
 # understood. Order matters: the first match wins.
 HYBRID_ORDER = ("thunder_sacred_body", "reed_meridian", "empty_pill")
 
+# Гибрид не выдаётся за одну улику: игрок собирает вывод сам из нескольких
+# независимых наблюдений, каждое из которых в отдельности выглядит мелочью.
+# У Грозового священного тела их три — по числу вещей, которые оно соединяет:
+# стойка держит удар, меридиан ведёт его дальше, знак грома связывает одно с
+# другим. Остальным двум хватает двух.
 HYBRID_DISCOVERY = {
-    "thunder_sacred_body": "thunder_talisman",
-    "reed_meridian": "reed_song",
-    "empty_pill": "empty_pill",
+    "thunder_sacred_body": ("thunder_talisman", "hidden_line", "storm_stance"),
+    "reed_meridian": ("reed_song", "swamp_cache"),
+    "empty_pill": ("empty_pill", "alchemy_current"),
 }
 
 

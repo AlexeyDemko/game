@@ -35,6 +35,12 @@ def xp_required(level: int) -> float:
     return 3.0 * (level + 1) * (1.09 ** level)
 
 
+# Выше этого уровня занятие ничего не даёт: руки уже знают всё, что оно может
+# рассказать. Потолок нужен не ради числа, а ради состояния «освоено» — иначе
+# полосу, из которой давно нечего извлечь, нельзя ни отличить, ни убрать с глаз.
+MAX_ACTIVITY_LEVEL = 10
+
+
 def rank_bonus(rank: int, amount: float) -> float:
     """Diminishing returns for a capped legacy rank."""
     if rank <= 0:

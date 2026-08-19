@@ -15,6 +15,7 @@ from core.ascension_incremental import (
     xp_required,
 )
 from core.ascension import visuals
+from core.ascension.balance import MAX_ACTIVITY_LEVEL
 from core.ascension.conditions import (
     ActivityLevel,
     All,
@@ -97,7 +98,7 @@ class AscensionIncrementalTests(unittest.TestCase):
         self.assertGreaterEqual(sum(row.category == "livelihood" for row in ACTIVITIES), 10)
         self.assertGreaterEqual(sum(row.category in ("craft", "trade", "shady") for row in ACTIVITIES), 12)
         self.assertGreaterEqual(sum(row.category == "cultivation" for row in ACTIVITIES), 10)
-        self.assertEqual(12, len(DISCOVERIES))
+        self.assertEqual(13, len(DISCOVERIES))
         self.assertEqual(10, len(ORIGINS))
         self.assertEqual(10, len(MEMORIES))
         self.assertEqual(7, len(TECHNIQUES))
@@ -208,6 +209,49 @@ class AscensionIncrementalTests(unittest.TestCase):
                             "listen_silence", "bone_washing"):
             costs = self.model.activity_by_id[activity_id].costs
             self.assertNotIn("herbs", costs, f"{activity_id} требует трав со стороны")
+
+    def test_known_but_unreached_fates_are_shown_as_silhouettes(self):
+        """Карта судеб — двигатель следующей серии жизней.
+
+        Показывается только то, о чём душа уже что-то знает, и у недостигнутого
+        не видно ни силы, ни слабости: иначе это не цель, а справочник.
+        """
+        self.assertEqual([], self.model.fates(), "неизвестный путь ничего не обещает")
+        self.model.data["discoveredPaths"] = ["jade_current"]
+        self.model.data["attainedCells"] = ["jade_pure"]
+        rows = {row["id"]: row for row in self.model.fates()}
+        self.assertTrue(rows["jade_pure"]["reached"])
+        self.assertNotEqual("…", rows["jade_pure"]["strength"])
+        unreached = [row for row in rows.values() if not row["reached"]]
+        self.assertGreaterEqual(len(unreached), 3)
+        self.assertTrue(all(row["strength"] == "…" and row["hint"] for row in unreached))
+
+    def test_a_hybrid_is_assembled_from_three_separate_clues(self):
+        self.model.data["pathId"] = "adamant_body"
+        self.model.data["resources"]["fragments"] = 9
+        for clue in ("thunder_talisman", "hidden_line"):
+            self.model.data["discoveries"][clue] = True
+            self.assertEqual("adamant_scripture", self.model.technique_options()["targetId"])
+        chain = next(row for row in self.model.hybrid_clues() if row["id"] == "thunder_sacred_body")
+        self.assertEqual((2, 3), (chain["found"], chain["total"]))
+        self.assertIn("…", chain["clueNames"])
+        self.model.data["discoveries"]["storm_stance"] = True
+        self.assertEqual("thunder_sacred_body", self.model.technique_options()["targetId"])
+        self.assertTrue(self.model.restore_technique()[0])
+        self.assertIn("thunder_sacred_body", self.model.data["attainedTechniques"])
+
+    def test_a_mastered_activity_stops_asking_for_attention(self):
+        state = self.model.data["activities"]["carry_water"]
+        state["level"] = MAX_ACTIVITY_LEVEL
+        state["xp"] = 0.0
+        self.model.select_activity("carry_water")
+        self.clock.value += 400
+        self.model.advance_to()
+        self.assertEqual(MAX_ACTIVITY_LEVEL, int(state["level"]))
+        self.assertEqual(0.0, float(state["xp"]), "освоенное занятие больше не копит опыт")
+        row = next(r for r in self.model.presentation()["activities"] if r["id"] == "carry_water")
+        self.assertTrue(row["mastered"])
+        self.assertGreater(self.model.attribute("body"), 0, "но работать оно не перестаёт")
 
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
@@ -465,6 +509,9 @@ class AscensionIncrementalTests(unittest.TestCase):
         self.model.data["resources"]["fragments"] = 9
         self.assertEqual("adamant_scripture", self.model.technique_options()["targetId"])
         self.model.data["discoveries"]["reed_song"] = True
+        self.assertEqual("adamant_scripture", self.model.technique_options()["targetId"],
+                         "одной улики мало: вывод собирается из нескольких")
+        self.model.data["discoveries"]["swamp_cache"] = True
         self.assertEqual("reed_meridian", self.model.technique_options()["targetId"])
         self.assertTrue(self.model.restore_technique()[0])
         self.assertEqual(3, self.model.technique().realm_cap)

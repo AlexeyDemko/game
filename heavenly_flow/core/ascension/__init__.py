@@ -13,6 +13,7 @@ from core.ascension.balance import (
     SECONDS_PER_YEAR,
     STARTING_AGE,
     rank_bonus,
+    MAX_ACTIVITY_LEVEL,
     xp_required,
 )
 from core.ascension.conditions import (
@@ -62,5 +63,5 @@ __all__ = [
     "RESOURCE_IDS", "RealmAtLeast", "ResourceAtLeast", "SECONDS_PER_YEAR",
     "STARTING_AGE", "Veiled", "YearsRemainingBelow", "activity_by_id",
     "age_stage", "age_tone", "aura_colors", "core_sigil", "discovery_by_id",
-    "portrait_candidates", "rank_bonus", "resource_sources", "xp_required",
+    "MAX_ACTIVITY_LEVEL", "portrait_candidates", "rank_bonus", "resource_sources", "xp_required",
 ]

@@ -57,7 +57,7 @@ ApplicationWindow {
                     "priceValue": row.priceText, "activeValue": row.active,
                     "progressValue": row.progress, "levelValue": row.level,
                     "cyclesValue": row.cycles, "xpProgressValue": row.xpProgress,
-                    "cycleSecondsValue": row.cycleSeconds
+                    "cycleSecondsValue": row.cycleSeconds, "masteredValue": row.mastered === true
                 })
             }
             return
@@ -80,6 +80,7 @@ ApplicationWindow {
             target.setProperty(j, "cyclesValue", next.cycles)
             target.setProperty(j, "xpProgressValue", next.xpProgress)
             target.setProperty(j, "cycleSecondsValue", next.cycleSeconds)
+            target.setProperty(j, "masteredValue", next.mastered === true)
         }
     }
 
@@ -95,7 +96,10 @@ ApplicationWindow {
         syncModel(soulPathModel, rows("soul_path"))
     }
 
-    function matchesFilter(status) {
+    function matchesFilter(status, mastered) {
+        // «Скрыть освоенное» убирает полосы, из которых больше нечего извлечь:
+        // они не исчезают из мира, но перестают занимать глаза.
+        if (worldlyFilter === "unmastered") return !mastered
         if (worldlyFilter === "all") return true
         if (worldlyFilter === "available") return status === "available"
         if (worldlyFilter === "blocked") return status === "blocked" || status === "locked" || status === "rumored"
@@ -168,7 +172,7 @@ ApplicationWindow {
             model: section.barModel
             delegate: ActivityBar {
                 Layout.fillWidth: true
-                visible: !section.applyFilter || window.matchesFilter(model.statusValue)
+                visible: !section.applyFilter || window.matchesFilter(model.statusValue, model.masteredValue)
                 activityIdValue: model.activityId; nameValue: model.activityName
                 descriptionValue: model.descriptionText; effectValue: model.effectText
                 gainValue: model.gainTextValue; statusValue: model.statusValue
@@ -176,6 +180,7 @@ ApplicationWindow {
                 sourcesValue: model.sourcesValue; opensValue: model.opensValue
                 priceValue: model.priceValue; activeValue: model.activeValue
                 progressValue: model.progressValue; levelValue: model.levelValue
+                masteredValue: model.masteredValue === true
                 cyclesValue: model.cyclesValue; xpValue: model.xpProgressValue
                 secondsValue: model.cycleSecondsValue
                 accentValue: game.accent || "#5d8e82"
@@ -698,7 +703,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true; Layout.topMargin: 12; spacing: 6
                                     Text { text: "ЧЕМ ОПЛАЧИВАТЬ ЭТУ ЖИЗНЬ"; color: "#725f43"; font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0; Layout.fillWidth: true }
                                     Repeater {
-                                        model: [["all", "ВСЕ"], ["available", "ДОСТУПНО"], ["blocked", "ЗАКРЫТО"]]
+                                        model: [["all", "ВСЕ"], ["available", "ДОСТУПНО"], ["blocked", "ЗАКРЫТО"], ["unmastered", "БЕЗ ОСВОЕННОГО"]]
                                         delegate: Rectangle {
                                             required property var modelData
                                             implicitWidth: filterText.implicitWidth + 18; implicitHeight: 22; radius: 11
@@ -801,6 +806,38 @@ ApplicationWindow {
                                                 }
                                                 Text { text: (game.technique ? game.technique.targetDescription : ""); color: "#7b7160"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                                 Text { visible: game.technique && !game.technique.canRestore; text: "Пока нельзя: " + (game.technique ? game.technique.blockedText : ""); color: "#976a5c"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                            }
+                                        }
+                                        // Незакрытая цепочка улик — это цель, а не
+                                        // молчание: видно, сколько найдено и сколько
+                                        // ещё нет.
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; Layout.topMargin: 4; spacing: 3
+                                            visible: game.technique && (game.technique.clues || []).length > 0
+                                            Text { text: "ЦЕПОЧКИ УЛИК"; color: "#65563e"; font.pixelSize: 8; font.bold: true; font.letterSpacing: .8 }
+                                            Repeater {
+                                                model: (game.technique ? game.technique.clues : []) || []
+                                                delegate: ColumnLayout {
+                                                    required property var modelData
+                                                    Layout.fillWidth: true; spacing: 1
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        Text {
+                                                            text: modelData.name; Layout.fillWidth: true
+                                                            color: modelData.complete ? "#4f7165" : "#7b7160"
+                                                            font.pixelSize: 8; font.bold: true
+                                                        }
+                                                        Text {
+                                                            text: modelData.found + " / " + modelData.total
+                                                            color: modelData.complete ? "#4f7165" : "#9a8f7a"
+                                                            font.pixelSize: 7; font.bold: true
+                                                        }
+                                                    }
+                                                    Text {
+                                                        text: (modelData.clueNames || []).join("  ·  ")
+                                                        color: "#8a7d69"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                                    }
+                                                }
                                             }
                                         }
                                         Button {
@@ -1005,6 +1042,60 @@ ApplicationWindow {
                                             background: Rectangle { radius: 9; color: parent.enabled ? (parent.hovered ? "#476c62" : "#38594f") : "#b8ad99" }
                                             contentItem: Text { text: parent.enabled ? ((game.breakthrough && game.breakthrough.atPeak ? "ЗАВЕРШИТЬ ПУТЬ" : "ПЕРЕРОДИТЬСЯ") + "  ·  +" + game.reincarnationGain + " ДАО") : "ОТКРОЕТСЯ ПРИ СОБИРАНИИ ЦИ"; color: parent.enabled ? "#f5ead0" : "#817666"; font.pixelSize: 9; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                             onClicked: window.rebirthConfirm = true
+                                        }
+                                    }
+                                }
+
+                                // Известное, но не достигнутое. Кодекс говорит о
+                                // прошлом, эта карта — о том, ради чего начинают
+                                // следующую жизнь.
+                                Rectangle {
+                                    visible: (game.fates || []).length > 0
+                                    Layout.fillWidth: true
+                                    implicitHeight: fatesColumn.implicitHeight + 22; radius: 12
+                                    color: "#e7ddca"; border.color: "#bca984"
+                                    ColumnLayout {
+                                        id: fatesColumn
+                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 11; spacing: 6
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "СУДЬБЫ"; color: "#65563e"; font.pixelSize: 9; font.bold: true; font.letterSpacing: .8; Layout.fillWidth: true }
+                                            Text {
+                                                text: ((game.fates || []).filter(function (row) { return row.reached }).length) + " / " + (game.fates || []).length
+                                                color: "#8a7d69"; font.pixelSize: 8; font.bold: true
+                                            }
+                                        }
+                                        Repeater {
+                                            model: game.fates || []
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                Layout.fillWidth: true; implicitHeight: fateRow.implicitHeight + 14; radius: 9
+                                                color: modelData.reached ? "#ece2ce" : "#ded6c4"
+                                                border.color: modelData.reached ? "#a8b39a" : "#c6bba4"
+                                                ColumnLayout {
+                                                    id: fateRow
+                                                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 7; spacing: 2
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        Text { text: modelData.reached ? "◆" : "◌"; color: modelData.reached ? "#4f7165" : "#a2977f"; font.pixelSize: 9 }
+                                                        Text {
+                                                            text: modelData.name; Layout.fillWidth: true
+                                                            color: modelData.reached ? "#4e5147" : "#807865"
+                                                            font.pixelSize: 9; font.bold: true; font.italic: !modelData.reached
+                                                        }
+                                                        Text {
+                                                            text: modelData.kind === "technique" ? "ТЕХНИКА" : "УЧЕНИЕ"
+                                                            color: "#9a8f7a"; font.pixelSize: 7; font.bold: true
+                                                        }
+                                                    }
+                                                    Text { text: modelData.hint; color: "#8a7d69"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                                    Text {
+                                                        visible: modelData.reached
+                                                        text: modelData.strength + "  ·  " + modelData.weakness
+                                                        color: "#7b7160"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

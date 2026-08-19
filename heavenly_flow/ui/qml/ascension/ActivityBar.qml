@@ -20,6 +20,7 @@ Rectangle {
     property bool activeValue: false
     property real progressValue: 0
     property int levelValue: 0
+    property bool masteredValue: false
     property int cyclesValue: 0
     property real xpValue: 0
     property real secondsValue: 0
@@ -66,7 +67,7 @@ Rectangle {
                 font.pixelSize: 11; font.bold: true; font.italic: bar.rumoredState
                 Layout.fillWidth: true
             }
-            Text { visible: bar.levelValue > 0; text: "ур. " + bar.levelValue; color: "#7b6e58"; font.pixelSize: 8; font.bold: true }
+            Text { visible: bar.levelValue > 0; text: bar.masteredValue ? "освоено" : ("ур. " + bar.levelValue); color: bar.masteredValue ? "#6d7f5c" : "#7b6e58"; font.pixelSize: 8; font.bold: true }
             Text {
                 text: bar.blockedState ? "ОСТАНОВЛЕНО" : (bar.unlockedValue ? bar.secondsValue.toFixed(1) + " с" : "ЗАКРЫТО")
                 color: bar.blockedState ? "#a1554a" : (bar.activeValue ? "#3f7467" : "#92846e")
