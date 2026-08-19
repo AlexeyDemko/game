@@ -20,7 +20,8 @@ DEATH_BY_REALM = {
     4: "Тело истончилось и отпустило душу. Она ушла целой — впервые за все жизни.",
 }
 
-# Some doctrines kill differently, и это их обещанная цена, а не случайность.
+# Some doctrines kill differently, and that is their promised price rather
+# than an accident.
 DEATH_BY_DOCTRINE = {
     "adamant_ghost": "Голод не насытился. Он просто больше не нашёл, чем питаться, и забрал носителя.",
     "jade_thunder": "Гроза, которую вели по меридианам, в последний раз пошла своим путём.",
@@ -33,8 +34,28 @@ DEATH_BY_TECHNIQUE = {
     "empty_pill": "Пустота, которую он очищал столько лет, наконец очистила его.",
 }
 
-# Умереть рано — отдельная история, и она не про царство.
+# Dying young is its own story, and it is not about the realm.
 DEATH_YOUNG = "Жизнь оборвалась слишком рано, чтобы о ней говорили в прошедшем времени."
+
+# Leaving on purpose is not dying. A life abandoned mid-way and a path carried
+# to its end are two different decisions, and the chronicle must not print the
+# same line under both.
+VOLUNTARY_BY_REALM = {
+    0: "Он ушёл сам, не дождавшись даже первой ступени: ждать было нечего.",
+    1: "Собранная Ци отпущена добровольно — эта жизнь свою цену уже назвала.",
+    2: "Основание брошено целым. Дальше оно повело бы не туда, и он это понял вовремя.",
+    3: "Ядро оставлено гореть в теле, которое больше ничего не обещает.",
+    4: "Зарождающаяся Душа уходит по своей воле, не дожидаясь конца срока.",
+}
+
+PATH_COMPLETED = "Путь пройден до конца: Зарождающаяся Душа девятой ступени отпускает тело сама."
+
+
+def voluntary_cause(realm_index: int, at_peak: bool = False) -> str:
+    """Why a life ended when time did not take it."""
+    if at_peak:
+        return PATH_COMPLETED
+    return VOLUNTARY_BY_REALM.get(int(realm_index), VOLUNTARY_BY_REALM[0])
 
 
 def death_cause(realm_index: int, cell_id: str = "", technique_id: str = "",

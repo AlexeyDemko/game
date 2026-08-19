@@ -99,7 +99,7 @@ ACTIVITIES = (
     ActivityDefinition(
         "copy_scriptures", "livelihood", "Переписывать сутры",
         "Заработок приучает ум удерживать длинные формулы.", 10,
-        {"copper": 5, "insight": .48, "spirit": .035}, effect="Уровни ускоряют постижение.",
+        {"copper": 5, "insight": .48, "spirit": .035}, effect="Уровни ускоряют Постижение.",
         unlocks=("collate_chapters", "scripture_recitation", "seal_reading"),
     ),
     ActivityDefinition(
@@ -354,7 +354,7 @@ ACTIVITIES = (
     ActivityDefinition(
         "horse_stance", "cultivation", "Стойка каменного моста",
         "Ноги дрожат, но кости учатся держать нагрузку.", 7,
-        {"body": .86}, effect="Ключ к пути тела; ускоряет закалку.",
+        {"body": .86}, effect="Ключ к пути Тела; ускоряет закалку.",
         unlocks=("caravan_guard", "meridian_cycle"),
     ),
     ActivityDefinition(
@@ -388,7 +388,7 @@ ACTIVITIES = (
         "silent_sitting", "cultivation", "Безмолвное сидение",
         "Отличать собственную мысль от чужого шума ещё до того, как сядешь у зеркала.", 12,
         {"spirit": .75, "insight": .35}, requirements={"insight": 18},
-        effect="Основа духовного пути и обеих зеркальных ветвей.",
+        effect="Основа пути Духа и обеих зеркальных ветвей.",
         unlocks=("mirror_meditation",),
     ),
     ActivityDefinition(
@@ -411,7 +411,7 @@ ACTIVITIES = (
         "five_phase_contemplation", "cultivation", "Созерцание пяти фаз",
         "Наблюдать круг рождения и преодоления стихий.", 17,
         {"insight": 1.3, "qi": .46, "spirit": .09}, requirements={"insight": 8, "qi": 20},
-        effect="Ключ к пути души; усиливает опыт занятий.",
+        effect="Ключ к пути Духа; усиливает опыт занятий.",
         unlocks=("foundation_weaving",),
     ),
     ActivityDefinition(
@@ -455,7 +455,7 @@ ACTIVITIES = (
         "marrow_tempering", "body_path", "Омывать костный мозг",
         "Гнать жар сквозь кости, пока грязь смертного тела не выгорит.", 18,
         {"body": 8.2, "spirit": .3, "spirit_stones": .04}, unlock_realm=2,
-        paths=("adamant_body",), effect="Сильно ускоряет путь тела и продлевает жизнь.",
+        paths=("adamant_body",), effect="Сильно ускоряет путь Тела и продлевает жизнь.",
         unlocks=("blood_furnace",),
     ),
     ActivityDefinition(
@@ -495,7 +495,7 @@ ACTIVITIES = (
         "mirror_meditation", "soul_path", "Медитация пустого зеркала",
         "Отличать собственную мысль от отражённого шума мира.", 18,
         {"insight": 7.0, "spirit": 3.0, "spirit_stones": .04}, unlock_realm=2,
-        paths=("silent_mirror",), effect="Сильно ускоряет духовный путь.",
+        paths=("silent_mirror",), effect="Сильно ускоряет путь Духа.",
         unlocks=("dream_soul_forge",),
     ),
     ActivityDefinition(

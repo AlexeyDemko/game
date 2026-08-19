@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 960
     minimumHeight: 700
     color: "transparent"
-    title: (game.paused ? "ВРЕМЯ ОСТАНОВЛЕНО · " : "") + "Heavenly Flow · Путь Вознесения"
+    title: (game.paused ? "ВРЕМЯ ОСТАНОВЛЕНО · " : "") + "Путь Вознесения"
     flags: Qt.Window | Qt.FramelessWindowHint
 
     property var game: ascensionBridge.state
@@ -432,7 +432,7 @@ ApplicationWindow {
                                 Text { text: game.breakthrough && game.breakthrough.atPeak ? "Пик доступного пути" : ((game.breakthrough && game.breakthrough.nextName) || ""); color: "#354b45"; font.pixelSize: 10; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                 Text {
                                     visible: game.breakthrough && game.breakthrough.cappedByTechnique
-                                    text: (game.breakthrough ? game.breakthrough.capText : "") + " Восстановите технику во вкладке «Культивация»."
+                                    text: (game.breakthrough ? game.breakthrough.capText : "") + " Настоящую технику восстанавливают во вкладке «Культивация»."
                                     color: "#96594e"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                 }
                                 Text {
@@ -739,7 +739,7 @@ ApplicationWindow {
                                         id: pathChoiceColumn
                                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12; spacing: 7
                                         Text { text: "ТРИ ВАРИАНТА ДУХОВНОГО ОСНОВАНИЯ"; color: "#6c542f"; font.pixelSize: 10; font.bold: true; font.letterSpacing: .8 }
-                                        Text { text: "Ваши занятия открывают варианты. Выберите один перед прорывом — остальные практики этой жизни закроются."; color: "#786d5c"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        Text { text: "Занятия этой жизни открыли варианты. Выбери один перед прорывом — остальные семейства практик закроются до самой смерти."; color: "#786d5c"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Repeater {
                                             model: game.breakthrough ? game.breakthrough.options || [] : []
                                             delegate: Rectangle {
@@ -884,7 +884,7 @@ ApplicationWindow {
                                         Text { text: game.supportArtName || "Чистая практика"; color: "#3f514b"; font.pixelSize: 11; font.bold: true }
                                         Text { text: game.supportArtDescription || ""; color: "#7b7160"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Text {
-                                            text: "Искусство не выбирают в меню — его определяет то, чем вы действительно занимались. Глубина: " + (game.supportArtDepth || 0)
+                                            text: "Искусство не выбирают в меню: его решает то, чем эта жизнь занималась на самом деле. Глубина: " + (game.supportArtDepth || 0)
                                             color: "#8a7d69"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                         }
                                     }

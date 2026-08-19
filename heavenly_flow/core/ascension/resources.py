@@ -15,7 +15,7 @@ ATTRIBUTE_IDS = ("body", "qi", "insight", "spirit")
 RESOURCE_DISPLAY = (
     ("copper", "Медь"),
     ("herbs", "Травы"),
-    ("spirit_stones", "Дух. камни"),
+    ("spirit_stones", "Камни"),
     ("beast_blood", "Кровь зверя"),
     ("spirit_ink", "Духовная тушь"),
     ("pills", "Пилюли"),

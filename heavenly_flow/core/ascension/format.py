@@ -32,5 +32,18 @@ def number(value: float) -> str:
     return f"{sign}{amount:.2f}"
 
 
+def plural(count: int, one: str, few: str, many: str) -> str:
+    """Russian counts agree with the number; "воспоминание(й)" is not text."""
+    amount = abs(int(count))
+    if amount % 100 // 10 == 1:
+        return many
+    last = amount % 10
+    if last == 1:
+        return one
+    if last in (2, 3, 4):
+        return few
+    return many
+
+
 def years(value: float) -> str:
     return f"{int(round(float(value)))}"

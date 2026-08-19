@@ -44,7 +44,7 @@ from core.ascension.conditions import (
     ResourceAtLeast,
 )
 from core.ascension.discoveries import BONUS_LABELS, DISCOVERIES
-from core.ascension.format import number, years as format_years
+from core.ascension.format import number, plural, years as format_years
 from core.ascension.legacy import META_UPGRADES, upgrade_cost
 from core.ascension.memories import MEMORIES, memory_by_id
 from core.ascension.techniques import (
@@ -73,7 +73,7 @@ from core.ascension.paths import (
     PATHS,
     REALMS,
 )
-from core.ascension.texts import death_cause
+from core.ascension.texts import death_cause, voluntary_cause
 from core.ascension.telemetry import (
     STATE_BLOCKED,
     STATE_DEAD,
@@ -568,7 +568,7 @@ class AscensionIncrementalState:
         if status["status"] in (STATUS_HIDDEN, STATUS_RUMORED, STATUS_LOCKED):
             return False, f"Ещё не открыто: {status['unlockText'] or 'условия не выполнены'}."
         if self.data["activeActivityId"] == definition.definition_id:
-            return True, f"Практик продолжает: {definition.name}."
+            return True, f"Занятие не меняется: {definition.name}."
         self.data["activeActivityId"] = definition.definition_id
         self.data["activeProgressSeconds"] = 0.0
         self.data["lastUpdatedUtc"] = float(self.clock())
@@ -688,7 +688,8 @@ class AscensionIncrementalState:
             marker = f"life:{threshold}"
             if remaining <= threshold and marker not in self.data["warningsSeen"] and remaining > 0:
                 self.data["warningsSeen"].append(marker)
-                events.append({"type": "age_warning", "title": "Нить жизни истончается", "detail": f"До предела жизни осталось около {threshold} лет."})
+                events.append({"type": "age_warning", "title": "Нить жизни истончается", "detail": f"До предела жизни осталось около {threshold} "
+                                       f"{plural(threshold, 'года', 'лет', 'лет')}."})
         if applied + 1e-8 >= remaining_seconds:
             self.data["dead"] = True
             self.data["deathCause"] = self._death_cause()
@@ -1026,7 +1027,7 @@ class AscensionIncrementalState:
             return False, (f"{technique.name} не может нести следующее царство. "
                            f"Нужно восстановить настоящую технику — вкладка «Культивация».")
         if contract.get("needsPath") and not self.data.get("pendingPathId"):
-            return False, "Сначала подготовьте и выберите путь основания."
+            return False, "Сначала подготовь основу и выбери путь: без него прорыв не состоится."
         if not contract["ready"]:
             missing = ", ".join(row["name"] for row in contract["requirements"] if not row["ready"])
             return False, f"Основа ещё неустойчива. Не хватает: {missing or 'условий пути'}."
@@ -1114,13 +1115,17 @@ class AscensionIncrementalState:
     def reincarnation_gain(self) -> int:
         return int(self.dao_breakdown()["total"])
 
+    def _voluntary_cause(self) -> str:
+        at_peak = self.realm_index() == len(REALMS) - 1 and self.sublevel() == 9
+        return voluntary_cause(self.realm_index(), at_peak)
+
     def _life_summary(self, gain: int) -> dict:
         return {
             "life": int(self.data["rebirths"]) + 1,
             "realm": f"{REALMS[self.realm_index()][0]} · {self.data['sublevel']}",
             "path": PATHS.get(self.data.get("pathId"), {}).get("short", "Путь не сформирован"),
             "age": int(round(self.age_years())), "dao": gain,
-            "cause": self.data.get("deathCause") or "Добровольное перерождение",
+            "cause": self.data.get("deathCause") or self._voluntary_cause(),
             "discoveries": sum(1 for value in self.data.get("discoveries", {}).values() if value),
             "technique": self.technique().name,
             "doctrine": (self.cell().name if self.cell() else "Доктрина не сложилась"),
@@ -1181,7 +1186,7 @@ class AscensionIncrementalState:
         suffix = f" Рождение: {origin.name}." if origin.definition_id != "pauper" else ""
         if memories:
             suffix += " Помнит: " + ", ".join(memories) + "."
-        return True, f"Новая жизнь началась. Душа сохранила {gain} очк. Дао.{suffix}"
+        return True, f"Новая жизнь началась. Душа сохранила {gain} оч. Дао.{suffix}"
 
     def _apply_origin(self, origin_id: str):
         """Lay the starting hand of the new life.
@@ -1270,7 +1275,7 @@ class AscensionIncrementalState:
         if not option["available"]:
             return False, "Нельзя помнить то, чего эта жизнь не делала."
         if len(chosen) >= self.memory_slots():
-            return False, f"Душа удержит только {self.memory_slots()} воспоминание(й)."
+            return False, f"Душа удержит только {self.memory_slots()} {plural(self.memory_slots(), 'воспоминание', 'воспоминания', 'воспоминаний')}."
         chosen.append(definition.definition_id)
         self.data["nextMemories"] = chosen
         self.telemetry.event("memory", id=definition.definition_id)

@@ -16,6 +16,8 @@ from core.ascension_incremental import (
 )
 from core.ascension import visuals
 from core.ascension.balance import MAX_ACTIVITY_LEVEL
+from core.ascension.resources import ATTRIBUTE_DISPLAY, RESOURCE_DISPLAY
+from core.ascension.texts import DEATH_BY_REALM
 from core.ascension.conditions import (
     ActivityLevel,
     All,
@@ -252,6 +254,43 @@ class AscensionIncrementalTests(unittest.TestCase):
         row = next(r for r in self.model.presentation()["activities"] if r["id"] == "carry_water")
         self.assertTrue(row["mastered"])
         self.assertGreater(self.model.attribute("body"), 0, "но работать оно не перестаёт")
+
+    def test_every_player_facing_string_keeps_one_vocabulary(self):
+        """Текст — часть механики.
+
+        Игрок читает «ступень» и «уровень» как разные вещи, а характеристику со
+        строчной буквы — как обычное слово. Проверка держит словарь, регистр,
+        типографику и отсутствие английских остатков во всём, что видно в окне.
+        """
+        from tools.ascension_text_report import problems
+
+        found = problems()
+        report = "\n".join(f"{path}:{number} — {reason}: {text[:70]}"
+                            for path, number, reason, text in found[:10])
+        self.assertEqual([], found, "\n" + report)
+
+    def test_a_rumour_and_its_understanding_never_repeat_each_other(self):
+        seen = set()
+        for definition in DISCOVERIES:
+            self.assertNotEqual(definition.rumor_text, definition.understood_text)
+            for text in (definition.rumor_text, definition.understood_text):
+                self.assertNotIn(text, seen, f"повтор текста в {definition.definition_id}")
+                seen.add(text)
+
+    def test_counter_names_cannot_be_mistaken_for_one_another(self):
+        """«Дух. камни» рядом с характеристикой «Дух» — это две разные вещи."""
+        attributes = [name for _, name in ATTRIBUTE_DISPLAY]
+        for _, name in RESOURCE_DISPLAY:
+            for attribute in attributes:
+                self.assertFalse(name.startswith(attribute + "."),
+                                 f"счётчик «{name}» читается как характеристика «{attribute}»")
+
+    def test_a_life_left_on_purpose_is_not_written_up_as_a_death(self):
+        self.model.data["realmIndex"] = 2
+        self.model.data["daoPoints"] = 0
+        summary = self.model._life_summary(4)
+        self.assertNotIn(summary["cause"], DEATH_BY_REALM.values())
+        self.assertIn("Основание", summary["cause"])
 
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
