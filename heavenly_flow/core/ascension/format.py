@@ -25,6 +25,10 @@ def number(value: float) -> str:
         return f"{sign}{amount / 1_000:.1f}K"
     if amount >= 10:
         return f"{sign}{amount:.0f}"
+    # Целое остаётся целым и ниже десяти: «2.0 Ци» выглядит как недосчитанная
+    # дробь, хотя это ровно два.
+    if abs(amount - round(amount)) < 1e-9:
+        return f"{sign}{amount:.0f}"
     if amount >= 1:
         return f"{sign}{amount:.1f}"
     if amount == 0:

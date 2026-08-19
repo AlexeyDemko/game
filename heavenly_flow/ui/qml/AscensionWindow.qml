@@ -7,9 +7,9 @@ import "ascension"
 ApplicationWindow {
     id: window
     visible: true
-    width: 1120
-    height: 790
-    minimumWidth: 960
+    width: 1320
+    height: 820
+    minimumWidth: 1060
     minimumHeight: 700
     color: "transparent"
     title: (game.paused ? "ВРЕМЯ ОСТАНОВЛЕНО · " : "") + "Путь Вознесения"
@@ -17,7 +17,14 @@ ApplicationWindow {
 
     property var game: ascensionBridge.state
     readonly property var scene: game.visual || ({})
+    readonly property var reveal: game.reveal || ({})
     property int currentTab: 0
+    // Окно без рамы, поэтому полный экран — собственная кнопка и F11.
+    property bool fullscreen: false
+    onFullscreenChanged: visibility = fullscreen ? Window.FullScreen : Window.Windowed
+
+    Shortcut { sequence: "F11"; onActivated: window.fullscreen = !window.fullscreen }
+    Shortcut { sequence: "Esc"; onActivated: if (window.fullscreen) window.fullscreen = false }
     property string worldlyFilter: "all"
     property bool rebirthConfirm: false
     property bool resetConfirm: false
@@ -57,7 +64,8 @@ ApplicationWindow {
                     "priceValue": row.priceText, "activeValue": row.active,
                     "progressValue": row.progress, "levelValue": row.level,
                     "cyclesValue": row.cycles, "xpProgressValue": row.xpProgress,
-                    "cycleSecondsValue": row.cycleSeconds, "masteredValue": row.mastered === true
+                    "cycleSecondsValue": row.cycleSeconds, "masteredValue": row.mastered === true,
+                    "effectVisibleValue": row.effectVisible === true
                 })
             }
             return
@@ -81,6 +89,7 @@ ApplicationWindow {
             target.setProperty(j, "xpProgressValue", next.xpProgress)
             target.setProperty(j, "cycleSecondsValue", next.cycleSeconds)
             target.setProperty(j, "masteredValue", next.mastered === true)
+            target.setProperty(j, "effectVisibleValue", next.effectVisible === true)
         }
     }
 
@@ -94,6 +103,20 @@ ApplicationWindow {
         syncModel(bodyPathModel, rows("body_path"))
         syncModel(qiPathModel, rows("qi_path"))
         syncModel(soulPathModel, rows("soul_path"))
+    }
+
+    // Сколько полос раздела переживает фильтр. Аргументы нужны не сами по себе,
+    // а чтобы биндинг пересчитывался при смене состояния и фильтра: иначе
+    // заголовок «ТОРГОВЛЯ» висит над пустотой.
+    function shownIn(model, applyFilter, state, filter) {
+        if (!model) return 0
+        if (!applyFilter) return model.count
+        var shown = 0
+        for (var i = 0; i < model.count; ++i) {
+            var row = model.get(i)
+            if (matchesFilter(row.statusValue, row.masteredValue)) shown += 1
+        }
+        return shown
     }
 
     function matchesFilter(status, mastered) {
@@ -126,7 +149,7 @@ ApplicationWindow {
         var requirements = option.requirements || []
         for (var i = 0; i < requirements.length; ++i) {
             var row = requirements[i]
-            parts.push((row.ready ? "✓ " : "○ ") + row.name + " " + row.current.toFixed(0) + "/" + row.required.toFixed(0))
+            parts.push((row.ready ? "✓ " : "○ ") + row.name + " " + row.currentText + "/" + row.requiredText)
         }
         return parts.join("   ·   ")
     }
@@ -158,11 +181,14 @@ ApplicationWindow {
         property var barModel: null
         property bool applyFilter: false
         property color titleColor: "#725f43"
+        readonly property int shownCount: window.shownIn(section.barModel, section.applyFilter,
+                                                         window.game, window.worldlyFilter)
         Layout.fillWidth: true
+        visible: shownCount > 0
         spacing: 9
 
         Text {
-            visible: section.title !== "" && bars.count > 0
+            visible: section.title !== ""
             text: section.title; color: section.titleColor
             font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0
             Layout.topMargin: 4
@@ -181,6 +207,7 @@ ApplicationWindow {
                 priceValue: model.priceValue; activeValue: model.activeValue
                 progressValue: model.progressValue; levelValue: model.levelValue
                 masteredValue: model.masteredValue === true
+                effectVisibleValue: model.effectVisibleValue === true
                 cyclesValue: model.cyclesValue; xpValue: model.xpProgressValue
                 secondsValue: model.cycleSecondsValue
                 accentValue: game.accent || "#5d8e82"
@@ -254,6 +281,17 @@ ApplicationWindow {
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         }
                         onClicked: ascensionBridge.togglePause()
+                    }
+                    Button {
+                        implicitWidth: 34; implicitHeight: 31
+                        background: Rectangle { radius: 7; color: parent.hovered ? "#c8bba1" : "transparent" }
+                        contentItem: Text {
+                            text: window.fullscreen ? "⤡" : "⤢"; color: "#5d584d"; font.pixelSize: 13
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.text: window.fullscreen ? "Выйти из полного экрана · F11" : "Полный экран · F11"
+                        onClicked: window.fullscreen = !window.fullscreen
                     }
                     Button {
                         implicitWidth: 34; implicitHeight: 31
@@ -447,7 +485,12 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Text { text: modelData.ready ? "✓" : "○"; color: modelData.ready ? "#4f7c68" : "#a36e62"; font.pixelSize: 9 }
                                         Text { text: modelData.name; color: "#756b59"; font.pixelSize: 8; Layout.fillWidth: true }
-                                        Text { text: modelData.current.toFixed(0) + " / " + modelData.required.toFixed(0); color: modelData.ready ? "#426357" : "#8c5f56"; font.pixelSize: 8; font.bold: true }
+                                        Text {
+                                            text: modelData.erased ? "снято талисманом"
+                                                                   : (modelData.currentText + " / " + modelData.requiredText)
+                                            color: modelData.erased ? "#7d6a8f" : (modelData.ready ? "#426357" : "#8c5f56")
+                                            font.pixelSize: 8; font.bold: true
+                                        }
                                     }
                                 }
                                 Button {
@@ -474,15 +517,69 @@ ApplicationWindow {
                     }
                 }
 
+
+                // ---------------------------------- «что я делаю»: занятия
+                // Левая половина окна не переключается и не листается вместе с
+                // остальным: то, чем игрок занят прямо сейчас, обязано быть на
+                // одном месте всю партию.
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.minimumWidth: 330
+                    spacing: 0
+
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.preferredHeight: 45; color: "#e8dfcd"
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 5
+                            Text {
+                                text: "ЧЕМ ОПЛАЧИВАТЬ ЭТУ ЖИЗНЬ"; color: "#725f43"
+                                font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0; Layout.fillWidth: true
+                            }
+                            Repeater {
+                                model: [["all", "ВСЕ"], ["available", "ДОСТУПНО"], ["blocked", "ЗАКРЫТО"], ["unmastered", "БЕЗ ОСВОЕННОГО"]]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    implicitWidth: filterText.implicitWidth + 16; implicitHeight: 22; radius: 11
+                                    color: window.worldlyFilter === modelData[0] ? "#d3c6a9" : "transparent"
+                                    border.color: window.worldlyFilter === modelData[0] ? "#b09863" : "#c9bda4"
+                                    Text { id: filterText; anchors.centerIn: parent; text: modelData[1]; color: "#6d6252"; font.pixelSize: 7; font.bold: true }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.worldlyFilter = modelData[0] }
+                                }
+                            }
+                        }
+                    }
+
+                    ScrollView {
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        clip: true
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ColumnLayout {
+                            x: 14; width: parent.width - 28; spacing: 9
+
+                            BarSection { title: "ОБЩИЕ ПРАКТИКИ"; barModel: cultivationModel; applyFilter: true; titleColor: "#42655b" }
+                            BarSection { title: "МИРСКОЙ ТРУД"; barModel: livelihoodModel; applyFilter: true }
+                            BarSection { title: "РЕМЁСЛА И ОБРЯДЫ"; barModel: craftModel; applyFilter: true; titleColor: "#6a6144" }
+                            BarSection { title: "ТОРГОВЛЯ"; barModel: tradeModel; applyFilter: true; titleColor: "#6b5a3d" }
+                            BarSection { title: "ТЁМНЫЕ ДЕЛА"; barModel: shadyModel; applyFilter: true; titleColor: "#6d4f4a" }
+                            BarSection { title: "СКРЫТЫЕ ПРАКТИКИ"; barModel: hiddenModel; applyFilter: true; titleColor: "#6f5a7d" }
+                            BarSection { title: "ПРАКТИКИ АЛМАЗНОГО ТЕЛА"; barModel: bodyPathModel; applyFilter: true; titleColor: "#875f3b" }
+                            BarSection { title: "ПРАКТИКИ НЕФРИТОВОГО ПОТОКА"; barModel: qiPathModel; applyFilter: true; titleColor: "#3f7168" }
+                            BarSection { title: "ПРАКТИКИ БЕЗМОЛВНОГО ЗЕРКАЛА"; barModel: soulPathModel; applyFilter: true; titleColor: "#6f638e" }
+                            Item { Layout.preferredHeight: 8 }
+                        }
+                    }
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
+                    Layout.minimumWidth: 330
 
                     Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: 45; color: "#e8dfcd"
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 6
                             Repeater {
-                                model: ["ЖИЗНЬ", "МИРСКОЙ ПУТЬ", "КУЛЬТИВАЦИЯ", "ДАО"]
+                                model: ["ПРОРЫВ", "УЧЕНИЕ", "ПАМЯТЬ"]
                                 delegate: Rectangle {
                                     required property int index
                                     required property var modelData
@@ -516,7 +613,7 @@ ApplicationWindow {
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                x: 16; width: Math.max(520, window.width - 396); spacing: 10
+                                x: 14; width: parent.width - 28; spacing: 10
 
                                 Rectangle {
                                     Layout.fillWidth: true; Layout.topMargin: 12
@@ -692,43 +789,12 @@ ApplicationWindow {
                             }
                         }
 
-                        // ----------------------------------- «Мирской путь»
-                        ScrollView {
-                            clip: true
-                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                            ColumnLayout {
-                                x: 16; width: Math.max(520, window.width - 396); spacing: 9
-
-                                RowLayout {
-                                    Layout.fillWidth: true; Layout.topMargin: 12; spacing: 6
-                                    Text { text: "ЧЕМ ОПЛАЧИВАТЬ ЭТУ ЖИЗНЬ"; color: "#725f43"; font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0; Layout.fillWidth: true }
-                                    Repeater {
-                                        model: [["all", "ВСЕ"], ["available", "ДОСТУПНО"], ["blocked", "ЗАКРЫТО"], ["unmastered", "БЕЗ ОСВОЕННОГО"]]
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            implicitWidth: filterText.implicitWidth + 18; implicitHeight: 22; radius: 11
-                                            color: window.worldlyFilter === modelData[0] ? "#d3c6a9" : "transparent"
-                                            border.color: window.worldlyFilter === modelData[0] ? "#b09863" : "#c9bda4"
-                                            Text { id: filterText; anchors.centerIn: parent; text: modelData[1]; color: "#6d6252"; font.pixelSize: 7; font.bold: true }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.worldlyFilter = modelData[0] }
-                                        }
-                                    }
-                                }
-
-                                BarSection { title: "МИРСКОЙ ТРУД"; barModel: livelihoodModel; applyFilter: true }
-                                BarSection { title: "РЕМЁСЛА И ОБРЯДЫ"; barModel: craftModel; applyFilter: true; titleColor: "#6a6144" }
-                                BarSection { title: "ТОРГОВЛЯ"; barModel: tradeModel; applyFilter: true; titleColor: "#6b5a3d" }
-                                BarSection { title: "ТЁМНЫЕ ДЕЛА"; barModel: shadyModel; applyFilter: true; titleColor: "#6d4f4a" }
-                                Item { Layout.preferredHeight: 8 }
-                            }
-                        }
-
                         // ------------------------------------ «Культивация»
                         ScrollView {
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                x: 16; width: Math.max(520, window.width - 396); spacing: 9
+                                x: 14; width: parent.width - 28; spacing: 9
 
                                 Rectangle {
                                     visible: game.breakthrough && game.breakthrough.needsPath
@@ -770,6 +836,7 @@ ApplicationWindow {
                                 }
 
                                 Rectangle {
+                                    visible: window.reveal.technique === true
                                     Layout.fillWidth: true; Layout.topMargin: game.breakthrough && game.breakthrough.needsPath ? 2 : 12
                                     implicitHeight: techniqueColumn.implicitHeight + 22; radius: 12
                                     color: "#e3d9c0"; border.color: "#a89065"
@@ -780,8 +847,9 @@ ApplicationWindow {
                                         Text { text: (game.technique ? game.technique.currentName : ""); color: "#3f514b"; font.pixelSize: 12; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Text { text: (game.technique ? game.technique.currentDescription : ""); color: "#7b7160"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Text { text: "+ " + (game.technique ? game.technique.strength : ""); color: "#4f7165"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                        Text { text: "− " + (game.technique ? game.technique.weakness : ""); color: "#976a5c"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                        Text { visible: window.reveal.techniqueCeiling === true; text: "− " + (game.technique ? game.technique.weakness : ""); color: "#976a5c"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Text {
+                                            visible: window.reveal.techniqueCeiling === true
                                             text: "Потолок: " + (game.technique ? game.technique.realmCapName : "") + "   ·   фрагментов смысла: " + (game.technique ? game.technique.fragments : "0")
                                             color: "#8a7d69"; font.pixelSize: 7
                                         }
@@ -874,27 +942,27 @@ ApplicationWindow {
                                 }
 
                                 Rectangle {
+                                    visible: window.reveal.doctrine === true
                                     Layout.fillWidth: true
                                     implicitHeight: artColumn.implicitHeight + 20; radius: 12
                                     color: "#e7ddca"; border.color: "#bca984"
                                     ColumnLayout {
                                         id: artColumn
                                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 11; spacing: 3
-                                        Text { text: "ВСПОМОГАТЕЛЬНОЕ ИСКУССТВО"; color: "#65563e"; font.pixelSize: 9; font.bold: true; font.letterSpacing: .8 }
+                                        Text { text: "РЕМЕСЛО ЭТОЙ ЖИЗНИ"; color: "#65563e"; font.pixelSize: 9; font.bold: true; font.letterSpacing: .8 }
+                                        Text {
+                                            text: "В момент Возведения основания игра посмотрит, чем ты занимался на самом деле, и это решит, каким выйдет учение — не меню, а прожитая жизнь."
+                                            color: "#7b7160"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                        }
                                         Text { text: game.supportArtName || "Чистая практика"; color: "#3f514b"; font.pixelSize: 11; font.bold: true }
                                         Text { text: game.supportArtDescription || ""; color: "#7b7160"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                         Text {
-                                            text: "Искусство не выбирают в меню: его решает то, чем эта жизнь занималась на самом деле. Глубина: " + (game.supportArtDepth || 0)
+                                            text: "Глубина ремесла: " + (game.supportArtDepth || 0) + " из 8 — ниже восьми учение остаётся чистой практикой."
                                             color: "#8a7d69"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                         }
                                     }
                                 }
 
-                                BarSection { title: "ОБЩИЕ ПРАКТИКИ"; barModel: cultivationModel; titleColor: "#42655b" }
-                                BarSection { title: "СКРЫТЫЕ ПРАКТИКИ"; barModel: hiddenModel; titleColor: "#6f5a7d" }
-                                BarSection { title: "ПРАКТИКИ АЛМАЗНОГО ТЕЛА"; barModel: bodyPathModel; titleColor: "#875f3b" }
-                                BarSection { title: "ПРАКТИКИ НЕФРИТОВОГО ПОТОКА"; barModel: qiPathModel; titleColor: "#3f7168" }
-                                BarSection { title: "ПРАКТИКИ БЕЗМОЛВНОГО ЗЕРКАЛА"; barModel: soulPathModel; titleColor: "#6f638e" }
                                 Item { Layout.preferredHeight: 8 }
                             }
                         }
@@ -904,9 +972,10 @@ ApplicationWindow {
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                x: 16; width: Math.max(520, window.width - 396); spacing: 9
+                                x: 14; width: parent.width - 28; spacing: 9
 
                                 Rectangle {
+                                    visible: window.reveal.origins === true
                                     Layout.fillWidth: true; Layout.topMargin: 12
                                     implicitHeight: originColumn.implicitHeight + 24; radius: 13
                                     color: "#e1d7c3"; border.color: "#aa8d5a"
@@ -956,6 +1025,7 @@ ApplicationWindow {
                                 }
 
                                 Rectangle {
+                                    visible: window.reveal.memories === true
                                     Layout.fillWidth: true
                                     implicitHeight: memoryColumn.implicitHeight + 24; radius: 13
                                     color: "#e1d7c3"; border.color: "#aa8d5a"

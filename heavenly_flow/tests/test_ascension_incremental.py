@@ -986,7 +986,7 @@ class AscensionIncrementalTests(unittest.TestCase):
         self.assertIn("BarSection", qml)
         self.assertIn("selectNextOrigin", qml)
         self.assertIn("СЛЕДУЮЩЕЕ РОЖДЕНИЕ", qml)
-        self.assertIn("ВСПОМОГАТЕЛЬНОЕ ИСКУССТВО", qml)
+        self.assertIn("РЕМЕСЛО ЭТОЙ ЖИЗНИ", qml)
         self.assertIn("ГЛАВНАЯ ТЕХНИКА", qml)
         self.assertIn("ПОДГОТОВКА БОЛЬШОГО ПРОРЫВА", qml)
         self.assertIn("ЧТО ДУША УНЕСЁТ С СОБОЙ", qml)

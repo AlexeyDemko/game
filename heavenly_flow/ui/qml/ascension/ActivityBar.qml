@@ -21,6 +21,8 @@ Rectangle {
     property real progressValue: 0
     property int levelValue: 0
     property bool masteredValue: false
+    // Пояснение к занятию появляется после первого честно отработанного цикла.
+    property bool effectVisibleValue: false
     property int cyclesValue: 0
     property real xpValue: 0
     property real secondsValue: 0
@@ -76,6 +78,7 @@ Rectangle {
         }
 
         Text {
+            visible: !bar.unlockedValue || bar.effectVisibleValue || bar.activeValue
             text: bar.unlockedValue ? bar.descriptionValue : (bar.rumoredState ? bar.unlockValue : "Требуется: " + bar.unlockValue)
             color: "#746e61"; font.pixelSize: 8; font.italic: bar.rumoredState
             wrapMode: Text.WordWrap; Layout.fillWidth: true
@@ -136,7 +139,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: bar.unlockedValue
             Text { text: bar.gainValue; color: "#517066"; font.pixelSize: 7; font.bold: true; Layout.fillWidth: true }
-            Text { text: bar.effectValue; color: "#8a7960"; font.pixelSize: 7; elide: Text.ElideRight; Layout.preferredWidth: Math.min(280, implicitWidth) }
+            Text { visible: bar.effectVisibleValue; text: bar.effectValue; color: "#8a7960"; font.pixelSize: 7; elide: Text.ElideRight; Layout.preferredWidth: Math.min(280, implicitWidth) }
         }
 
         Text {

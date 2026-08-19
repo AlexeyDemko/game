@@ -55,13 +55,16 @@ class AscensionBridge(QObject):
     def selectActivity(self, activity_id: str) -> None:
         success, message = self.model.select_activity(activity_id)
         self.stateChanged.emit()
-        self.notice.emit("Новое занятие" if success else "Путь закрыт", message, success)
+        # Успешный выбор виден по самой полосе: карточка об этом — шум.
+        if not success:
+            self.notice.emit("Путь закрыт", message, False)
 
     @Slot()
     def togglePause(self) -> None:
-        success, message = self.model.set_paused(not self.model.paused)
+        # Пауза видна по вуали на экране и по надписи на самой кнопке —
+        # карточка о ней копилась в углу по три штуки и ничего не сообщала.
+        self.model.set_paused(not self.model.paused)
         self.stateChanged.emit()
-        self.notice.emit("Время остановлено" if self.model.paused else "Время течёт", message, success)
 
     @Slot(bool)
     def setPaused(self, value: bool) -> None:

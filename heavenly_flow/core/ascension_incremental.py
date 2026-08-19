@@ -511,7 +511,10 @@ class AscensionIncrementalState:
         # Stretching is worth almost no Body of its own; its whole point is that
         # every other body practice stops fighting the practitioner.
         if body_keys:
-            result *= 1 + self._level("tendon_pulling") * .012
+            # 1.2% за уровень означали, что растяжка не окупается никогда: за
+            # время, которое она отнимает у стойки, она возвращает вдвое
+            # меньше Тела, чем стоила. Обмен обязан сходиться внутри одной жизни.
+            result *= 1 + self._level("tendon_pulling") * .10
         result *= 1 + self._bonus("activity_speed")
         if definition.definition_id in ("seal_reading", "array_stakes", "draw_talismans"):
             result *= 1 + rank_bonus(int(self.data["metaUpgrades"].get("seal_tongue", 0)), .12)
@@ -779,9 +782,14 @@ class AscensionIncrementalState:
         realm, sublevel = self.realm_index(), self.sublevel()
         step = sublevel if sublevel < 9 else 10
         if realm == 0:
-            return {"body": 1.4 * step ** 1.25, "qi": 1.2 * step ** 1.30, "insight": max(0.0, step - 6)}
+            # Первые нужды — целые числа: «1.2 Ци» невозможно набрать ровно, а
+            # цель в первые минуты обязана быть очевидной до последней единицы.
+            return {"body": float(math.ceil(1.4 * step ** 1.25)),
+                    "qi": float(math.ceil(1.2 * step ** 1.30)),
+                    "insight": float(max(0, step - 6))}
         if realm == 1:
-            return {"body": 20 + step * 5, "qi": 25 + step * 9.5, "insight": 4 + step * 2.1}
+            return {"body": float(round(20 + step * 5)), "qi": float(round(25 + step * 9.5)),
+                    "insight": float(round(4 + step * 2.1))}
         if realm == 2:
             base = {"body": 200 + step * 25, "qi": 420 + step * 65, "insight": 75 + step * 14, "spirit": 6 + step * 3}
             if sublevel == 9:
@@ -991,10 +999,21 @@ class AscensionIncrementalState:
         realm, sublevel = self.realm_index(), self.sublevel()
         if realm == len(REALMS) - 1 and sublevel == 9:
             return {"atPeak": True, "requirements": [], "ready": False, "needsPath": False, "options": []}
-        required = self._apply_aids(self._required_for_breakthrough())
+        base = self._required_for_breakthrough()
+        required = self._apply_aids(dict(base))
         labels = {"body": "Тело", "qi": "Ци", "insight": "Постижение", "spirit": "Дух", "spirit_stones": "Духовные камни"}
         pool = {**self.data["resources"], **self.data["attributes"]}
-        rows = [{"id": key, "name": labels[key], "current": float(pool.get(key, 0)), "required": float(value), "ready": float(pool.get(key, 0)) >= value} for key, value in required.items()]
+        # Число в требовании форматирует одна и та же функция, что и всё
+        # остальное. Пока QML округлял сам, «1.2 Ци» показывались как «1», и
+        # игрок честно набирал единицу, а прорыв не срабатывал.
+        rows = [{"id": key, "name": labels[key],
+                 "current": float(pool.get(key, 0)), "required": float(value),
+                 "currentText": number(float(pool.get(key, 0))), "requiredText": number(float(value)),
+                 "ready": float(pool.get(key, 0)) + 1e-9 >= value,
+                 # Требование, стёртое талисманом, остаётся на виду: за это и
+                 # платили. А нулевое от природы просто не показывается.
+                 "erased": value <= 0 < base.get(key, 0)}
+                for key, value in required.items() if value > 0 or base.get(key, 0) > 0]
         needs_path = realm == 1 and sublevel == 9 and not self.data.get("pathId")
         selected_ready = bool(self.data.get("pendingPathId")) if needs_path else True
         next_realm = realm + 1 if sublevel == 9 else realm
@@ -1418,6 +1437,33 @@ class AscensionIncrementalState:
             })
         return rows
 
+    def reveal(self) -> dict:
+        """Что игрок уже имеет право видеть.
+
+        Игра знает о себе всё с первой секунды, и раньше вываливала это разом:
+        на первой ступени Закалки тела панель сообщала про Золотое ядро,
+        качество достижений и вспомогательные искусства. Знание, полученное
+        до того, как оно на что-то влияет, — не глубина, а шум. Каждый признак
+        включается ровно там, где им можно воспользоваться.
+        """
+        realm = self.realm_index()
+        life_started = bool(self.data.get("activeActivityId")) or realm > 0
+        return {
+            # Техника существует с рождения, но её потолок — вопрос Ядра.
+            "technique": realm >= 1 or self.resource("fragments") > 0,
+            "techniqueCeiling": realm >= 2 or self.technique().definition_id != "broken_treatise",
+            # Ремесло решает доктрину в момент Основания — знать об этом надо
+            # заранее, но не в первую минуту.
+            "doctrine": realm >= 1,
+            # Наследия и воспоминания — язык второй жизни, не первой.
+            "legacy": int(self.data.get("rebirths", 0)) > 0 or realm >= 1,
+            "memories": int(self.data.get("rebirths", 0)) > 0 or bool(self.data.get("dead")),
+            "origins": len(self.data.get("unlockedOrigins", [])) > 1,
+            "codex": bool(self.codex_entries()),
+            "fates": bool(self.fates()),
+            "started": life_started,
+        }
+
     def visual_scene(self) -> dict:
         return visuals.scene(
             self.data.get("pathId", ""), self.realm_index(), self.age_years(),
@@ -1440,7 +1486,10 @@ class AscensionIncrementalState:
             required_xp = xp_required(int(state["level"]))
             gain_parts = [f"+{self._number(value)} {LABELS.get(key, key)}" for key, value in definition.gains.items()]
             gain_parts += [f"−{self._number(value)} {LABELS.get(key, key)}" for key, value in definition.costs.items()]
-            unlocks = [self.activity_by_id[row].name for row in definition.unlocks if row in self.activity_by_id]
+            # Обещать «открывает стойку», когда стойка доступна с рождения, —
+            # значит учить игрока не верить подписям.
+            unlocks = [self.activity_by_id[row].name for row in definition.unlocks
+                       if row in self.activity_by_id and not self._is_unlocked(self.activity_by_id[row])]
             activities.append({
                 "id": definition.definition_id, "category": definition.category,
                 "categoryTitle": CATEGORY_TITLES.get(definition.category, ""),
@@ -1451,7 +1500,11 @@ class AscensionIncrementalState:
                 "unlockParts": status["unlockParts"], "missingCosts": status["missingCosts"],
                 "blockedText": status["blockedText"],
                 "resourceSources": "  ".join(status["resourceSources"]),
-                "opensText": ("Открывает: " + ", ".join(unlocks)) if unlocks else "",
+                # Полоса говорит, что она даёт и чем это грозит. Куда она ведёт,
+                # игрок узнаёт, когда сам туда сходит: карта, нарисованная до
+                # первого шага, отменяет само открытие.
+                "opensText": ("Открывает: " + ", ".join(unlocks)) if unlocks and int(state["level"]) >= 1 else "",
+                "effectVisible": int(state["level"]) >= 1 or int(state.get("cycles", 0)) > 0,
                 "priceText": definition.price, "rumorText": definition.rumor,
                 "active": active, "progress": min(1.0, progress),
                 "level": int(state["level"]), "cycles": int(state.get("cycles", 0)),
@@ -1506,7 +1559,7 @@ class AscensionIncrementalState:
             "pathDescription": path.get("description", "Занятия этой жизни определят доступные варианты Основания."),
             "attainments": list(self.data.get("attainments", {}).values()),
             "chronicle": list(self.data.get("chronicle", [])),
-            "codex": self.codex_entries(), "fates": self.fates(),
+            "codex": self.codex_entries(), "fates": self.fates(), "reveal": self.reveal(),
             "origins": self.origin_options(),
             "memories": self.memory_options(), "memorySlots": self.memory_slots(),
             "technique": self.technique_options(),
