@@ -31,6 +31,7 @@ ApplicationWindow {
     // Договор первого запуска показывается один раз за сеанс: он не состояние
     // мира, а вежливость по отношению к тому, кто видит игру впервые.
     property bool introDismissed: false
+    property bool offlineDismissed: false
 
     // One model per section. They are created once and only ever have their
     // roles updated in place, so a running bar never flashes and switching
@@ -1352,6 +1353,89 @@ ApplicationWindow {
                 width: pausedText.implicitWidth + 34; height: 34; radius: 17
                 color: "#e8ddc4"; border.color: "#a98f57"
                 Text { id: pausedText; anchors.centerIn: parent; text: "ВРЕМЯ ОСТАНОВЛЕНО"; color: "#7a5b28"; font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.2 }
+            }
+        }
+    }
+
+    // Возвращение после закрытого времени. Игра доигрывает до суток в твоё
+    // отсутствие, и раньше делала это молча: герой старел на двадцать лет, а
+    // иногда и умирал, без единого слова о том, что произошло.
+    Rectangle {
+        id: returnCard
+        readonly property var report: game.offlineReport || ({})
+        anchors.fill: parent
+        visible: !window.offlineDismissed && report.hoursText !== undefined
+        color: "#e6efe7dd"
+        z: 39
+        MouseArea { anchors.fill: parent }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(470, parent.width - 140)
+            height: returnColumn.implicitHeight + 34
+            radius: 14
+            color: "#efe7d6"; border.color: "#bca984"
+            ColumnLayout {
+                id: returnColumn
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 17; spacing: 9
+                Text {
+                    text: "ПОКА ТЕБЯ НЕ БЫЛО"; color: "#65563e"
+                    font.pixelSize: 9; font.bold: true; font.letterSpacing: 1
+                    Layout.alignment: Qt.AlignHCenter
+                }
+                Text {
+                    text: returnCard.report.hoursText + " — прожито " + returnCard.report.yearsText
+                    color: "#354b45"; font.pixelSize: 14; font.bold: true
+                    Layout.alignment: Qt.AlignHCenter
+                }
+                Text {
+                    visible: (returnCard.report.grown || []).length > 0
+                    text: (returnCard.report.grown || []).join("   ·   ")
+                    color: "#517066"; font.pixelSize: 9; font.bold: true
+                    wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+                }
+                Text {
+                    visible: (returnCard.report.earned || []).length > 0
+                    text: (returnCard.report.earned || []).join("   ·   ")
+                    color: "#7b7160"; font.pixelSize: 8
+                    wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+                }
+                Repeater {
+                    model: returnCard.report.discoveries || []
+                    delegate: Text {
+                        required property var modelData
+                        text: "◆ " + modelData; color: "#4f7165"; font.pixelSize: 8
+                        wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+                    }
+                }
+                Text {
+                    visible: returnCard.report.realmChanged === true
+                    text: "Ступень сменилась: " + returnCard.report.realmText
+                    color: "#8a6a2f"; font.pixelSize: 9; font.bold: true
+                    horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+                }
+                Text {
+                    visible: returnCard.report.blocked === true
+                    text: "Занятие остановилось: кончились ресурсы, и часть времени ушла впустую."
+                    color: "#976a5c"; font.pixelSize: 8
+                    wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+                }
+                Text {
+                    visible: returnCard.report.died === true
+                    text: "Жизнь оборвалась без тебя. " + (returnCard.report.deathCause || "")
+                    color: "#8b4a3f"; font.pixelSize: 9; font.bold: true
+                    wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+                }
+                Button {
+                    Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 2
+                    implicitWidth: 170; implicitHeight: 34
+                    background: Rectangle { radius: 9; color: parent.hovered ? "#476c62" : "#38594f" }
+                    contentItem: Text {
+                        text: "ПРОДОЛЖИТЬ"; color: "#f5ead0"; font.pixelSize: 9; font.bold: true; font.letterSpacing: 1
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: window.offlineDismissed = true
+                }
             }
         }
     }

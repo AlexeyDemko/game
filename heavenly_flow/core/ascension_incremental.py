@@ -159,9 +159,65 @@ class AscensionIncrementalState:
         self._load()
         self.last_offline_seconds = min(self.offline_cap_seconds, max(0.0, self.clock() - float(self.data.get("lastUpdatedUtc", self.clock()))))
         self._offline_catchup = True
-        self.advance_to(self.clock(), cap_elapsed=True)
+        # Догон закрытого времени раньше проходил молча: события уходили в
+        # никуда, потому что окна ещё нет. Игрок возвращался к постаревшему на
+        # двадцать лет герою — или к экрану смерти — без единого слова о том,
+        # что произошло. Снимок до и после даёт этот рассказ.
+        before = self._snapshot()
+        events = self.advance_to(self.clock(), cap_elapsed=True)
+        self.offline_report = self._offline_report(before, events)
         self._offline_catchup = False
         self.save()
+
+    def _snapshot(self) -> dict:
+        return {
+            "age": self.age_years(),
+            "realm": self.realm_index(),
+            "sublevel": self.sublevel(),
+            "attributes": dict(self.data["attributes"]),
+            "resources": dict(self.data["resources"]),
+        }
+
+    def _offline_report(self, before: dict, events: list[dict]) -> dict:
+        seconds = float(self.last_offline_seconds)
+        if seconds < 60:
+            return {}
+        grown = []
+        for key, label in (("body", "Тело"), ("qi", "Ци"), ("insight", "Постижение"), ("spirit", "Дух")):
+            delta = float(self.data["attributes"].get(key, 0.0)) - float(before["attributes"].get(key, 0.0))
+            if delta > 0:
+                grown.append(f"{label} +{number(delta)}")
+        earned = []
+        for key in ("copper", "herbs", "spirit_stones", "fragments"):
+            delta = float(self.data["resources"].get(key, 0.0)) - float(before["resources"].get(key, 0.0))
+            if delta > 0:
+                earned.append(f"{LABELS.get(key, key)} +{number(delta)}")
+        titles = [row["title"] for row in events if row["type"] in ("discovery", "origin")]
+        years = self.age_years() - float(before["age"])
+        return {
+            "seconds": seconds,
+            "hoursText": self._closed_time_text(seconds),
+            "yearsText": f"{format_years(years)} {plural(int(round(years)), 'год', 'года', 'лет')}",
+            "grown": grown,
+            "earned": earned,
+            "discoveries": titles,
+            "realmChanged": self.realm_index() != int(before["realm"]) or self.sublevel() != int(before["sublevel"]),
+            "realmText": f"{REALMS[self.realm_index()][0]} · {self.sublevel()}",
+            "died": bool(self.data.get("dead")),
+            "deathCause": str(self.data.get("deathCause", "")),
+            "blocked": bool(self._missing_costs(self.activity_by_id.get(str(self.data.get("activeActivityId", ""))))
+                            if self.data.get("activeActivityId") else False),
+        }
+
+    @staticmethod
+    def _closed_time_text(seconds: float) -> str:
+        hours, rest = divmod(int(seconds), 3600)
+        minutes = rest // 60
+        if hours and minutes:
+            return f"{hours} ч {minutes} мин"
+        if hours:
+            return f"{hours} {plural(hours, 'час', 'часа', 'часов')}"
+        return f"{minutes} {plural(minutes, 'минута', 'минуты', 'минут')}"
 
     # ------------------------------------------------------------------ state
 
@@ -1399,6 +1455,7 @@ class AscensionIncrementalState:
         self.load_warning = ""
         self.migrated_from_schema = 0
         self.last_offline_seconds = 0.0
+        self.offline_report = {}
         self.save()
         return True, "Всё стёрто. Шестнадцать лет, пустые руки, ни одного воспоминания."
 
@@ -1626,5 +1683,6 @@ class AscensionIncrementalState:
             "supportArtDescription": art.description, "supportArtDepth": art_depth,
             "visual": self.visual_scene(),
             "offlineAppliedSeconds": self.last_offline_seconds,
+            "offlineReport": getattr(self, "offline_report", {}),
             "loadWarning": self.load_warning, "migratedFromSchema": self.migrated_from_schema,
         }

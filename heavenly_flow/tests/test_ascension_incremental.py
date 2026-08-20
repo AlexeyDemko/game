@@ -363,6 +363,31 @@ class AscensionIncrementalTests(unittest.TestCase):
         self.assertTrue(rows["qi"]["feeds"])
         self.assertFalse(rows["body"]["feeds"])
 
+    def test_a_return_after_closed_time_is_explained(self):
+        """Закрытое время досчитывалось молча.
+
+        Игра доигрывает до суток без игрока; вернувшись, он видел постаревшего
+        героя, а иногда экран смерти, и ни слова о том, что произошло.
+        """
+        self.model.select_activity("horse_stance")
+        self.clock.value += 40
+        self.model.advance_to()
+        self.model.save()
+        self.clock.value += 3600
+        returned = AscensionIncrementalState(self.path, clock=self.clock, seconds_per_year=1)
+        report = returned.offline_report
+        self.assertTrue(report, "возвращение должно быть объяснено")
+        self.assertIn("ч", report["hoursText"])
+        self.assertTrue(report["yearsText"])
+        self.assertTrue(any("Тело" in row for row in report["grown"]), report["grown"])
+
+    def test_a_short_absence_says_nothing(self):
+        """Отошёл на минуту — карточка не появляется: это не событие."""
+        self.model.save()
+        self.clock.value += 20
+        returned = AscensionIncrementalState(self.path, clock=self.clock, seconds_per_year=1)
+        self.assertEqual({}, returned.offline_report)
+
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
         self.assertFalse(self.model.select_next_origin("temple_scribe")[0])
