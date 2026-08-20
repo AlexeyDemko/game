@@ -346,6 +346,23 @@ class AscensionIncrementalTests(unittest.TestCase):
             self.assertLess(seconds, 4.0, f"{name} звучит слишком долго")
             self.assertGreater(seconds, .2, f"{name} слишком короткий, чтобы его услышали")
 
+    def test_the_forecast_says_where_the_current_activity_leads(self):
+        """Правая половина окна не повторяет полосу, а отвечает на другой вопрос.
+
+        Занятие показывает не только выработку за цикл, но и срок: закроется ли
+        требование до смерти — или это занятие туда вообще не ведёт.
+        """
+        self.model.select_activity("horse_stance")
+        rows = {row["id"]: row for row in self.model.breakthrough_forecast()}
+        self.assertTrue(rows["body"]["feeds"], "стойка растит Тело")
+        self.assertTrue(rows["body"]["etaText"].startswith("≈"), rows["body"]["etaText"])
+        self.assertFalse(rows["qi"]["feeds"], "стойка не даёт Ци")
+        self.assertEqual("это занятие сюда не идёт", rows["qi"]["etaText"])
+        self.model.select_activity("dawn_breath")
+        rows = {row["id"]: row for row in self.model.breakthrough_forecast()}
+        self.assertTrue(rows["qi"]["feeds"])
+        self.assertFalse(rows["body"]["feeds"])
+
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
         self.assertFalse(self.model.select_next_origin("temple_scribe")[0])

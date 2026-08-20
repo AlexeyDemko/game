@@ -1047,6 +1047,43 @@ class AscensionIncrementalState:
             "preparedAids": list(self.data.get("preparedAids", [])),
         }
 
+    def breakthrough_forecast(self) -> list[dict]:
+        """Сколько лет осталось до каждого требования при текущем занятии.
+
+        Правая половина окна повторяла полосу цикла, которая и так идёт слева, —
+        одно и то же дважды. Полезно здесь другое: занятие показывает не только
+        что оно даёт за цикл, но и куда это ведёт. «Тело закроется за девять
+        лет, а Ци это занятие не даёт вовсе» — вот решение, которое игрок
+        принимает каждую минуту и раньше принимал вслепую.
+        """
+        contract = self.breakthrough_requirements()
+        if contract.get("atPeak"):
+            return []
+        definition = self.activity_by_id.get(str(self.data.get("activeActivityId", "")))
+        rows = []
+        for row in contract.get("requirements", []):
+            key = row["id"]
+            required, current = float(row["required"]), float(row["current"])
+            gap = max(0.0, required - current)
+            per_second = 0.0
+            if definition is not None and not row["ready"]:
+                gain = float(definition.gains.get(key, 0.0))
+                if gain:
+                    seconds = definition.base_seconds / max(.01, self.activity_speed(definition))
+                    per_second = gain * self._yield_multiplier(definition, key) / seconds
+            years = gap / per_second / self.seconds_per_year if per_second > 0 else 0.0
+            rows.append({
+                "id": key, "name": row["name"],
+                "currentText": row["currentText"], "requiredText": row["requiredText"],
+                "ready": row["ready"], "erased": row.get("erased", False),
+                "progress": 1.0 if required <= 0 else min(1.0, current / required),
+                "feeds": per_second > 0,
+                "etaText": ("" if row["ready"] or row.get("erased")
+                            else (f"≈{format_years(years)} {plural(int(round(years)), 'год', 'года', 'лет')}"
+                                  if per_second > 0 else "это занятие сюда не идёт")),
+            })
+        return rows
+
     def attempt_breakthrough(self) -> tuple[bool, str]:
         self.advance_to()
         contract = self.breakthrough_requirements()
@@ -1574,6 +1611,7 @@ class AscensionIncrementalState:
             "attainments": list(self.data.get("attainments", {}).values()),
             "chronicle": list(self.data.get("chronicle", [])),
             "codex": self.codex_entries(), "fates": self.fates(), "reveal": self.reveal(),
+            "forecast": self.breakthrough_forecast(),
             "origins": self.origin_options(),
             "memories": self.memory_options(), "memorySlots": self.memory_slots(),
             "technique": self.technique_options(),

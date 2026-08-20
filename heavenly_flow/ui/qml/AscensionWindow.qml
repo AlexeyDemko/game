@@ -157,15 +157,6 @@ ApplicationWindow {
         return parts.join("   ·   ")
     }
 
-    function nextGoals() {
-        var contract = game.breakthrough || ({})
-        var rows = contract.requirements || []
-        var unmet = []
-        for (var i = 0; i < rows.length; ++i)
-            if (!rows[i].ready) unmet.push(rows[i])
-        return unmet.slice(0, 3)
-    }
-
     function originName() {
         var rows = game.origins || []
         for (var i = 0; i < rows.length; ++i)
@@ -682,49 +673,92 @@ ApplicationWindow {
                             ColumnLayout {
                                 x: 14; width: lifeScroll.availableWidth - 28; spacing: 10
 
+                                // Полоса цикла живёт слева, на самой карточке
+                                // занятия. Повторять её здесь незачем: правая
+                                // половина отвечает на другой вопрос — куда
+                                // ведёт то, что ты делаешь, и сколько это займёт.
                                 Rectangle {
                                     Layout.fillWidth: true; Layout.topMargin: 12
-                                    implicitHeight: currentColumn.implicitHeight + 24; radius: 13
+                                    implicitHeight: goalColumn.implicitHeight + 24; radius: 13
                                     color: "#e7ddca"; border.color: window.blockedRows().length ? "#b4685c" : "#bca984"
                                     ColumnLayout {
-                                        id: currentColumn
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12; spacing: 6
-                                        Text { text: "СЕЙЧАС"; color: "#65563e"; font.pixelSize: 9; font.bold: true; font.letterSpacing: .8 }
-                                        Text {
-                                            text: game.activeName || "Ни одна полоса не выбрана"
-                                            color: "#354b45"; font.pixelSize: 14; font.bold: true
-                                            wrapMode: Text.WordWrap; Layout.fillWidth: true
-                                        }
-                                        Text {
-                                            visible: window.activeRow() !== null
-                                            text: window.activeRow() ? window.activeRow().description : ""
-                                            color: "#786d5c"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true
-                                        }
-                                        Item {
-                                            visible: window.activeRow() !== null
-                                            Layout.fillWidth: true; Layout.preferredHeight: 12
-                                            Rectangle { anchors.fill: parent; radius: 6; color: "#c8bead" }
-                                            Rectangle {
-                                                height: parent.height; radius: 6
-                                                width: parent.width * (window.activeRow() ? Math.max(0, Math.min(1, window.activeRow().progress)) : 0)
-                                                color: window.blockedRows().length ? "#b4685c" : (game.accent || "#5d8e82")
-                                                Behavior on width { SmoothedAnimation { velocity: 1200; duration: 180 } }
+                                        id: goalColumn
+                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12; spacing: 7
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text {
+                                                text: "СЛЕДУЮЩИЙ ПРОРЫВ"; color: "#65563e"
+                                                font.pixelSize: 9; font.bold: true; font.letterSpacing: .8; Layout.fillWidth: true
+                                            }
+                                            Text {
+                                                text: game.activeName ? ("идёт: " + game.activeName) : "занятие не выбрано"
+                                                color: game.activeName ? "#517066" : "#a1554a"; font.pixelSize: 8; font.bold: true
+                                                elide: Text.ElideRight; Layout.maximumWidth: parent.width * .5
                                             }
                                         }
                                         Text {
-                                            visible: window.activeRow() !== null
-                                            text: window.activeRow() ? (window.activeRow().gainText + "     цикл " + window.activeRow().cycleSeconds.toFixed(1) + " с     циклов " + window.activeRow().cycles) : ""
-                                            color: "#517066"; font.pixelSize: 8; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                            text: game.breakthrough ? (game.breakthrough.atPeak ? "Пик пути достигнут." : game.breakthrough.nextName) : ""
+                                            color: "#354b45"; font.pixelSize: 13; font.bold: true
+                                            wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                        }
+                                        Repeater {
+                                            model: game.forecast || []
+                                            delegate: ColumnLayout {
+                                                required property var modelData
+                                                Layout.fillWidth: true; spacing: 2
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Text {
+                                                        text: modelData.ready ? "✓" : (modelData.feeds ? "▸" : "○")
+                                                        color: modelData.ready ? "#4f7c68" : (modelData.feeds ? "#517066" : "#a36e62")
+                                                        font.pixelSize: 9
+                                                    }
+                                                    Text { text: modelData.name; color: "#756b59"; font.pixelSize: 9; Layout.fillWidth: true }
+                                                    Text {
+                                                        text: modelData.erased ? "снято талисманом"
+                                                                               : (modelData.currentText + " / " + modelData.requiredText)
+                                                        color: modelData.erased ? "#7d6a8f" : (modelData.ready ? "#426357" : "#8c5f56")
+                                                        font.pixelSize: 9; font.bold: true
+                                                    }
+                                                }
+                                                Item {
+                                                    Layout.fillWidth: true; Layout.preferredHeight: 6
+                                                    Rectangle { anchors.fill: parent; radius: 3; color: "#cdc2ae" }
+                                                    Rectangle {
+                                                        height: parent.height; radius: 3
+                                                        width: parent.width * Math.max(0, Math.min(1, modelData.progress))
+                                                        color: modelData.ready ? "#6d8f6b" : (modelData.feeds ? (game.accent || "#5d8e82") : "#b3a68e")
+                                                        Behavior on width { SmoothedAnimation { velocity: 300; duration: 300 } }
+                                                    }
+                                                }
+                                                Text {
+                                                    visible: modelData.etaText !== ""
+                                                    text: modelData.feeds ? ("при этом занятии — " + modelData.etaText) : modelData.etaText
+                                                    color: modelData.feeds ? "#517066" : "#9a8f7a"
+                                                    font.pixelSize: 7; font.italic: !modelData.feeds
+                                                    wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                                }
+                                            }
                                         }
                                         Text {
-                                            visible: window.activeRow() !== null && window.activeRow().opensText !== ""
-                                            text: window.activeRow() ? window.activeRow().opensText : ""
-                                            color: "#7d6a8f"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                            visible: game.breakthrough && game.breakthrough.needsPath
+                                            text: "Пора избрать путь Основания — вкладка «Учение»."
+                                            color: "#8a6a2f"; font.pixelSize: 8; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            visible: game.breakthrough && game.breakthrough.ready
+                                            text: "Основа готова — прорыв можно совершить прямо сейчас."
+                                            color: "#4f7165"; font.pixelSize: 8; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            visible: (game.forecast || []).length > 0 && !(game.forecast || []).some(function (row) { return row.feeds })
+                                            text: "Ни одно из требований не растёт от текущего занятия — жизнь идёт, а прорыв не приближается."
+                                            color: "#976a5c"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                         }
                                         Text {
                                             visible: window.activeRow() !== null && window.activeRow().priceText !== ""
-                                            text: window.activeRow() ? "Цена: " + window.activeRow().priceText : ""
-                                            color: "#976a5c"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                            text: window.activeRow() ? "Цена занятия: " + window.activeRow().priceText : ""
+                                            color: "#976a5c"; font.pixelSize: 7; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                         }
                                     }
                                 }
@@ -794,36 +828,6 @@ ApplicationWindow {
                                     }
                                 }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    implicitHeight: goalsColumn.implicitHeight + 22; radius: 12
-                                    color: "#e7ddca"; border.color: "#bca984"
-                                    ColumnLayout {
-                                        id: goalsColumn
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 11; spacing: 5
-                                        Text { text: "БЛИЖАЙШИЕ ЦЕЛИ"; color: "#65563e"; font.pixelSize: 9; font.bold: true; font.letterSpacing: .8 }
-                                        Text {
-                                            visible: window.nextGoals().length === 0
-                                            text: game.breakthrough && game.breakthrough.atPeak ? "Пик пути достигнут. Жизнь можно завершить с полной наградой." : "Основа готова — прорыв можно совершить прямо сейчас."
-                                            color: "#4f7165"; font.pixelSize: 8; wrapMode: Text.WordWrap; Layout.fillWidth: true
-                                        }
-                                        Repeater {
-                                            model: window.nextGoals()
-                                            delegate: RowLayout {
-                                                required property var modelData
-                                                Layout.fillWidth: true
-                                                Text { text: "○"; color: "#a36e62"; font.pixelSize: 9 }
-                                                Text { text: modelData.name; color: "#756b59"; font.pixelSize: 8; Layout.fillWidth: true }
-                                                Text { text: modelData.current.toFixed(0) + " / " + modelData.required.toFixed(0); color: "#8c5f56"; font.pixelSize: 8; font.bold: true }
-                                            }
-                                        }
-                                        Text {
-                                            visible: game.breakthrough && game.breakthrough.needsPath
-                                            text: "Пора избрать путь Основания — вкладка «Культивация»."
-                                            color: "#8a6a2f"; font.pixelSize: 8; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
-                                        }
-                                    }
-                                }
 
                                 Rectangle {
                                     visible: (game.codex || []).length > 0
