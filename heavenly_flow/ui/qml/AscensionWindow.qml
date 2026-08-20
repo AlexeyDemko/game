@@ -28,6 +28,9 @@ ApplicationWindow {
     property string worldlyFilter: "all"
     property bool rebirthConfirm: false
     property bool resetConfirm: false
+    // Договор первого запуска показывается один раз за сеанс: он не состояние
+    // мира, а вежливость по отношению к тому, кто видит игру впервые.
+    property bool introDismissed: false
 
     // One model per section. They are created once and only ever have their
     // roles updated in place, so a running bar never flashes and switching
@@ -281,6 +284,20 @@ ApplicationWindow {
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         }
                         onClicked: ascensionBridge.togglePause()
+                    }
+                    Button {
+                        visible: ascensionBridge.soundAvailable
+                        implicitWidth: 34; implicitHeight: 31
+                        background: Rectangle { radius: 7; color: parent.hovered ? "#c8bba1" : "transparent" }
+                        contentItem: Text {
+                            text: (game.soundEnabled === false) ? "🔇" : "🔊"
+                            color: (game.soundEnabled === false) ? "#9a8f7a" : "#5d584d"
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.text: (game.soundEnabled === false) ? "Включить звук" : "Выключить звук"
+                        onClicked: ascensionBridge.toggleSound()
                     }
                     Button {
                         implicitWidth: 34; implicitHeight: 31
@@ -1274,6 +1291,52 @@ ApplicationWindow {
                 width: pausedText.implicitWidth + 34; height: 34; radius: 17
                 color: "#e8ddc4"; border.color: "#a98f57"
                 Text { id: pausedText; anchors.centerIn: parent; text: "ВРЕМЯ ОСТАНОВЛЕНО"; color: "#7a5b28"; font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.2 }
+            }
+        }
+    }
+
+    // Первый запуск: три строки договора. Игра не объясняет механику — она
+    // называет цену, потому что цена здесь и есть механика.
+    Rectangle {
+        id: firstRun
+        anchors.fill: parent
+        visible: window.reveal.started === false && (game.rebirths || 0) === 0 && !window.introDismissed
+        color: "#e6efe7dd"
+        z: 40
+        MouseArea { anchors.fill: parent }
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(520, parent.width - 120)
+            spacing: 14
+            Text {
+                text: "ПУТЬ ВОЗНЕСЕНИЯ"; color: "#3f514b"; font.pixelSize: 22; font.bold: true
+                font.letterSpacing: 3; Layout.alignment: Qt.AlignHCenter
+            }
+            Text {
+                text: "Тебе шестнадцать лет, и у тебя нет ничего."
+                color: "#4e5147"; font.pixelSize: 13; wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+            }
+            Text {
+                text: "Жизнь коротка, а полоса всегда одна: выбирая занятие, ты отказываешься от всех остальных. "
+                    + "Смерть здесь не проигрыш — это способ начать следующую жизнь с тем, что ты успел понять."
+                color: "#7b7160"; font.pixelSize: 11; wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+            }
+            Text {
+                text: "Первая жизнь займёт около четверти часа. Никто не ждёт, что она куда-то дойдёт."
+                color: "#8a7d69"; font.pixelSize: 10; font.italic: true; wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true
+            }
+            Button {
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 210; implicitHeight: 38
+                background: Rectangle { radius: 9; color: parent.hovered ? "#476c62" : "#38594f" }
+                contentItem: Text {
+                    text: "ОТКРЫТЬ ГЛАЗА"; color: "#f5ead0"; font.pixelSize: 9; font.bold: true; font.letterSpacing: 1
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                }
+                onClicked: window.introDismissed = true
             }
         }
     }

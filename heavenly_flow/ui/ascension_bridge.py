@@ -2,12 +2,61 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Property, QStandardPaths, QTimer, Signal, Slot
 
 from core.ascension.telemetry import SessionTelemetry
 from core.ascension_incremental import AscensionIncrementalState
+
+
+def asset_root() -> Path:
+    """Папка с ресурсами и в исходниках, и внутри собранного файла.
+
+    PyInstaller распаковывает данные во временный каталог и кладёт его путь в
+    ``sys._MEIPASS``; без этой развилки собранная игра молчит и показывает
+    пустые рамки вместо портретов.
+    """
+    bundled = getattr(sys, "_MEIPASS", "")
+    if bundled:
+        return Path(bundled) / "ui" / "assets"
+    return Path(__file__).resolve().parent / "assets"
+
+
+class SoundBoard:
+    """Четыре подтверждения события. Молчит, если Qt собран без мультимедиа.
+
+    Звук не должен быть условием запуска: сборка PySide6 без QtMultimedia
+    встречается, и падать из-за колокольчика игра не имеет права. Отсутствие
+    модуля здесь — тишина, а не исключение.
+    """
+
+    NAMES = ("discovery", "breakthrough", "death", "pause")
+
+    def __init__(self, folder: Path | None = None) -> None:
+        self._effects: dict[str, object] = {}
+        self.available = False
+        root = Path(folder) if folder else asset_root() / "ascension" / "sounds"
+        try:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtMultimedia import QSoundEffect
+        except Exception:
+            return
+        for name in self.NAMES:
+            path = root / f"{name}.wav"
+            if not path.exists():
+                continue
+            effect = QSoundEffect()
+            effect.setSource(QUrl.fromLocalFile(str(path)))
+            effect.setVolume(.35 if name == "pause" else .55)
+            self._effects[name] = effect
+        self.available = bool(self._effects)
+
+    def play(self, name: str) -> None:
+        effect = self._effects.get(name)
+        if effect is not None:
+            effect.play()
 
 
 def default_ascension_save_path() -> Path:
@@ -33,6 +82,7 @@ class AscensionBridge(QObject):
             telemetry = SessionTelemetry(target.with_name("ascension-telemetry.jsonl"))
             model = AscensionIncrementalState(target, telemetry=telemetry)
         self.model = model
+        self._sounds = SoundBoard()
         self._last_save_second = -1
         self._timer = QTimer(self)
         self._timer.setInterval(250)
@@ -51,6 +101,21 @@ class AscensionBridge(QObject):
     def paused(self) -> bool:
         return bool(self.model.paused)
 
+    @Property(bool, notify=stateChanged)
+    def soundAvailable(self) -> bool:
+        return bool(self._sounds.available)
+
+    def _play(self, name: str) -> None:
+        if self.model.sound_enabled():
+            self._sounds.play(name)
+
+    @Slot()
+    def toggleSound(self) -> None:
+        self.model.toggle_sound()
+        self.stateChanged.emit()
+        if self.model.sound_enabled():
+            self._play("discovery")
+
     @Slot(str)
     def selectActivity(self, activity_id: str) -> None:
         success, message = self.model.select_activity(activity_id)
@@ -64,6 +129,7 @@ class AscensionBridge(QObject):
         # Пауза видна по вуали на экране и по надписи на самой кнопке —
         # карточка о ней копилась в углу по три штуки и ничего не сообщала.
         self.model.set_paused(not self.model.paused)
+        self._play("pause")
         self.stateChanged.emit()
 
     @Slot(bool)
@@ -78,6 +144,7 @@ class AscensionBridge(QObject):
         self.notice.emit("Прорыв" if success else "Недостаточно основы", message, success)
         if success:
             self.dramaticEvent.emit("breakthrough", "Прорыв", message)
+            self._play("breakthrough")
 
     @Slot(str)
     def selectPath(self, path_id: str) -> None:
@@ -153,6 +220,10 @@ class AscensionBridge(QObject):
             self.notice.emit(event["title"], event["detail"], event["type"] != "death")
             if event["type"] in ("discovery", "rumor", "death", "origin"):
                 self.dramaticEvent.emit(event["type"], event["title"], event["detail"])
+            if event["type"] in ("discovery", "origin"):
+                self._play("discovery")
+            elif event["type"] == "death":
+                self._play("death")
         second = int(self.model.data["lastUpdatedUtc"])
         if second // 5 != self._last_save_second // 5:
             self._last_save_second = second

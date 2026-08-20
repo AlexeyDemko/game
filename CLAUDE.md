@@ -21,8 +21,9 @@
 **Сейчас в работе две ветки одновременно.**
 
 1. **Путь Вознесения — завершение.** Части 1–3 плана v3 выполнены, этапы A1–A5
-   закрыты. Идёт A6 (`docs/design/ASCENSION_A6_PLAN.md`): B1 (телеметрия), B2 (баланс),
-   B3 (остаток A5) и B4 (тексты) закрыты, следующий шаг — B5 (портреты). Новый контент сюда больше не
+   закрыты. Идёт A6 (`docs/design/ASCENSION_A6_PLAN.md`): закрыты все стадии, кроме сборки:
+   остаётся собрать `dist/HeavenlyFlow.exe` по `docs/BUILD.md` и проверить его на
+   машине без Python. Портреты — отдельная ветка, картинок нет. Новый контент сюда больше не
    добавляется.
 2. **Секта — новая игра поверх того же движка.** План в
    `docs/design/SECT_GAME_PLAN.md`. Первый шаг — S0: вынуть `LifeKernel` из
@@ -56,6 +57,8 @@ python -m tools.ascension_content_report        # граф контента: в�
 python -m tools.ascension_balance_report --lives 9
 python -m tools.ascension_balance_report --matrix --lives 10   # двенадцать клеток матрицы
 python -m tools.ascension_text_report                          # словарь, регистр, типографика
+python -m tools.ascension_sigil_sheet                          # лист двенадцати печатей матрицы
+python -m tools.ascension_sounds                               # пересинтезировать четыре звука
 python -m tools.ascension_session_report --path <файл телеметрии>
 python -m tools.m8_report                       # отчёты M0–M8 по основной игре
 ```

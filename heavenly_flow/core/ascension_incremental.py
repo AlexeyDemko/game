@@ -187,6 +187,9 @@ class AscensionIncrementalState:
             # Знание о судьбах переживает тело: увиденное однажды учение и
             # восстановленная однажды техника остаются на карте следующей жизни.
             "attainedCells": [], "attainedTechniques": [],
+            # Звук — единственная настройка игрока, которая живёт в сохранении:
+            # выключив его однажды, он не должен выключать его каждую жизнь.
+            "soundEnabled": True,
         }
 
     def _load(self) -> None:
@@ -220,7 +223,7 @@ class AscensionIncrementalState:
         """Schema 3 only adds fields; nothing from a played life is discarded."""
         migrated = dict(payload)
         defaults = self._fresh(float(payload.get("lastUpdatedUtc", self.clock())))
-        for key in ("originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour", "attainedCells", "attainedTechniques"):
+        for key in ("originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour", "attainedCells", "attainedTechniques", "soundEnabled"):
             migrated.setdefault(key, defaults[key])
         migrated["schemaVersion"] = ASCENSION_SCHEMA
         return migrated
@@ -242,7 +245,7 @@ class AscensionIncrementalState:
         for upgrade in META_UPGRADES:
             payload["metaUpgrades"].setdefault(upgrade["id"], 0)
         defaults = self._fresh(float(payload.get("lastUpdatedUtc", self.clock())))
-        for key in ("pathId", "pendingPathId", "ageElapsedSeconds", "dead", "deathCause", "warningsSeen", "attainments", "daoPoints", "totalDaoEarned", "rebirths", "chronicle", "knownMilestones", "discoveredPaths", "lifetimeSeconds", "allTimeSeconds", "originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour", "attainedCells", "attainedTechniques"):
+        for key in ("pathId", "pendingPathId", "ageElapsedSeconds", "dead", "deathCause", "warningsSeen", "attainments", "daoPoints", "totalDaoEarned", "rebirths", "chronicle", "knownMilestones", "discoveredPaths", "lifetimeSeconds", "allTimeSeconds", "originId", "supportArtId", "techniqueId", "techniqueFragments", "rumors", "discoveries", "codex", "preparedConsumables", "rememberedKnowledge", "lifeFlags", "unlockedOrigins", "nextOriginId", "matrixCellId", "preparedAids", "nextMemories", "usedDevour", "attainedCells", "attainedTechniques", "soundEnabled"):
             payload.setdefault(key, defaults[key])
         if payload["pathId"] and payload["pathId"] not in PATHS:
             raise ValueError("invalid cultivation path")
@@ -553,6 +556,14 @@ class AscensionIncrementalState:
         return max(.05, result)
 
     # -------------------------------------------------------------- controls
+
+    def sound_enabled(self) -> bool:
+        return bool(self.data.get("soundEnabled", True))
+
+    def toggle_sound(self) -> tuple[bool, str]:
+        self.data["soundEnabled"] = not self.sound_enabled()
+        self.save()
+        return True, "Звук включён." if self.sound_enabled() else "Звук выключен."
 
     def set_paused(self, value: bool) -> tuple[bool, str]:
         """Freeze age and the active bar without touching progress."""
@@ -1189,6 +1200,7 @@ class AscensionIncrementalState:
             "nextMemories": list(self.data.get("nextMemories", [])),
             "attainedCells": sorted(set(self.data.get("attainedCells", []))),
             "attainedTechniques": sorted(set(self.data.get("attainedTechniques", []))),
+            "soundEnabled": bool(self.data.get("soundEnabled", True)),
         }
         remembered_rumors = {key: True for key, value in self.data.get("rumors", {}).items() if value}
         self.data = self._fresh(now)
@@ -1553,6 +1565,7 @@ class AscensionIncrementalState:
             "yearsRemainingText": format_years(self.years_remaining()),
             "lifeProgress": min(1.0, max(0.0, (age - STARTING_AGE) / max(1.0, lifespan - STARTING_AGE))),
             "dead": bool(self.data.get("dead")), "deathCause": self.data.get("deathCause", ""),
+            "soundEnabled": self.sound_enabled(),
             "paused": bool(self.paused),
             "lifeSummary": self._life_summary(self.reincarnation_gain()),
             "pathId": self.data.get("pathId", ""),

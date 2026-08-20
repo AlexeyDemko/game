@@ -317,6 +317,35 @@ class AscensionIncrementalTests(unittest.TestCase):
                 self.assertTrue(look["craftMark"], f"{cell.name} без знака ремесла")
         self.assertEqual(12, len(seen))
 
+    def test_sound_is_the_one_setting_that_survives_a_life(self):
+        """Пауза не сохраняется намеренно, а звук обязан.
+
+        Выключив колокольчик однажды, игрок не должен выключать его в каждой
+        следующей жизни и при каждом запуске.
+        """
+        self.assertTrue(self.model.sound_enabled())
+        self.model.toggle_sound()
+        self.model.data["realmIndex"] = 1
+        self.model.data["dead"] = True
+        self.model.reincarnate()
+        self.assertFalse(self.model.sound_enabled(), "перерождение не выключает настройку")
+        reloaded = AscensionIncrementalState(self.path, clock=self.clock)
+        self.assertFalse(reloaded.sound_enabled(), "перезапуск не выключает настройку")
+
+    def test_the_four_sounds_exist_and_are_short(self):
+        """Звук — подтверждение события, а не музыка."""
+        import wave
+        from tools.ascension_sounds import SOUNDS
+
+        folder = Path(__file__).resolve().parent.parent / "ui" / "assets" / "ascension" / "sounds"
+        for name in SOUNDS:
+            path = folder / f"{name}.wav"
+            self.assertTrue(path.exists(), f"нет файла {name}.wav")
+            with wave.open(str(path)) as handle:
+                seconds = handle.getnframes() / handle.getframerate()
+            self.assertLess(seconds, 4.0, f"{name} звучит слишком долго")
+            self.assertGreater(seconds, .2, f"{name} слишком короткий, чтобы его услышали")
+
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
         self.assertFalse(self.model.select_next_origin("temple_scribe")[0])
