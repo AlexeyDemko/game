@@ -1468,6 +1468,7 @@ class AscensionIncrementalState:
         return visuals.scene(
             self.data.get("pathId", ""), self.realm_index(), self.age_years(),
             self.lifespan_years(), STARTING_AGE, bool(self.data.get("dead")),
+            str(self.data.get("matrixCellId", "")),
         )
 
     def presentation(self) -> dict:

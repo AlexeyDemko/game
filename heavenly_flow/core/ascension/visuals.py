@@ -15,6 +15,7 @@ Together the hero visibly grows old without the player ever catching a jump.
 from __future__ import annotations
 
 from core.ascension.paths import PATHS, REALM_KEYS, REALMS
+from core.ascension.techniques import CELL_COLUMN
 
 # Fraction of the mortal span at which the portrait changes. Because the
 # fraction is measured against the *current* lifespan, a cultivator who extended
@@ -72,6 +73,39 @@ def portrait_candidates(path_id: str, realm_index: int, stage: str) -> tuple[str
     return tuple(row for row in candidates if not (row in seen or seen.add(row)))
 
 
+# Форму печати задаёт путь, а ремесло — всё остальное: чем обведена, чем горит и
+# как дышит. Иначе Кровавая печь и Пять кругов Нефрита — одна и та же картинка,
+# хотя это два разных обещания игроку.
+#
+# * mark — что дорисовано поверх базовой формы;
+# * tint — во что уводится цвет печати;
+# * aura — во что уводится второе пятно ауры;
+# * breath — множитель периода: алхимия дышит чаще, Инь медленнее;
+# * drift — множитель скорости вращения.
+CRAFT_MARKS = {
+    "pure": {"mark": "", "tint": "", "aura": "", "breath": 1.0, "drift": 1.0},
+    "alchemy": {"mark": "embers", "tint": "#c07a3a", "aura": "#b9793f", "breath": .72, "drift": 1.15},
+    "scripts": {"mark": "glyphs", "tint": "#8d7bb0", "aura": "#7d6a8f", "breath": 1.0, "drift": .85},
+    "yin": {"mark": "broken", "tint": "#7e8b93", "aura": "#6f7a80", "breath": 1.45, "drift": .6},
+}
+
+
+def craft_mark(cell_id: str) -> dict:
+    return CRAFT_MARKS.get(CELL_COLUMN.get(cell_id, "pure"), CRAFT_MARKS["pure"])
+
+
+def blend(base: str, target: str, amount: float) -> str:
+    """Смешать два цвета: ремесло уводит оттенок пути, а не заменяет его."""
+    if not target:
+        return base
+    def parts(value: str) -> tuple[int, int, int]:
+        value = value.lstrip("#")
+        return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+    left, right = parts(base), parts(target)
+    mixed = tuple(int(round(l + (r - l) * amount)) for l, r in zip(left, right))
+    return "#" + "".join(f"{value:02x}" for value in mixed)
+
+
 def aura_colors(path_id: str, realm_index: int) -> tuple[str, str]:
     path = PATHS.get(path_id)
     if path:
@@ -86,11 +120,21 @@ def core_sigil(path_id: str, realm_index: int) -> str:
     return PATHS.get(path_id, {}).get("sigil", "")
 
 
-def scene(path_id: str, realm_index: int, age: float, lifespan: float, starting_age: float, dead: bool) -> dict:
+def scene(path_id: str, realm_index: int, age: float, lifespan: float, starting_age: float, dead: bool,
+          cell_id: str = "") -> dict:
     fraction = life_fraction(age, lifespan, starting_age)
     stage = age_stage(fraction)
     primary, secondary = aura_colors(path_id, realm_index)
+    craft = craft_mark(cell_id)
+    # Учение читается в картинке с самого Основания, когда клетка закрепилась,
+    # а не только с Ядра, когда появляется печать.
+    if cell_id:
+        secondary = blend(secondary, craft["aura"], .55)
     return {
+        "craftMark": craft["mark"],
+        "sigilTone": blend(primary, craft["tint"], .34) if cell_id else primary,
+        "auraBreath": craft["breath"],
+        "auraDrift": craft["drift"],
         "portraitCandidates": list(portrait_candidates(path_id, realm_index, stage)),
         "ageStage": stage,
         "ageStageTitle": age_stage_title(stage),

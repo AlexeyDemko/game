@@ -292,6 +292,31 @@ class AscensionIncrementalTests(unittest.TestCase):
         self.assertNotIn(summary["cause"], DEATH_BY_REALM.values())
         self.assertIn("Основание", summary["cause"])
 
+    def test_every_cell_of_the_matrix_looks_like_itself(self):
+        """Двенадцать обещаний — двенадцать разных картинок.
+
+        Форму печати задаёт путь, знак и цвет — ремесло. Пока картинка зависела
+        только от пути, Кровавая печь и Пять кругов Нефрита выглядели одинаково,
+        и выбор ремесла не был виден вообще.
+        """
+        from core.ascension.paths import PATHS as PATH_ROWS
+        from core.ascension.techniques import MATRIX
+        from core.ascension.visuals import scene
+
+        seen = {}
+        for (path_id, column), cell in MATRIX.items():
+            look = scene(path_id, 3, 40.0, 90.0, 16.0, False, cell.definition_id)
+            signature = (PATH_ROWS[path_id]["sigil"], look["craftMark"], look["sigilTone"],
+                         look["auraSecondary"], look["auraBreath"], look["auraDrift"])
+            self.assertNotIn(signature, seen,
+                             f"{cell.name} неотличима от {seen.get(signature, '')}")
+            seen[signature] = cell.name
+            if column == "pure":
+                self.assertEqual("", look["craftMark"], "чистая практика ничего не дорисовывает")
+            else:
+                self.assertTrue(look["craftMark"], f"{cell.name} без знака ремесла")
+        self.assertEqual(12, len(seen))
+
     def test_origins_are_earned_by_living_and_carried_into_the_next_life(self):
         self.assertEqual(["pauper"], self.model.data["unlockedOrigins"])
         self.assertFalse(self.model.select_next_origin("temple_scribe")[0])

@@ -281,6 +281,11 @@ MATRIX = {
 }
 
 
+# Обратный ключ: по клетке — её ремесленный столбец. Нужен слою картинки,
+# который рисует печать: форму задаёт путь, а всё остальное — ремесло.
+CELL_COLUMN = {cell.definition_id: column for (_, column), cell in MATRIX.items()}
+
+
 def matrix_cell(path_id: str, art_id: str) -> MatrixCell | None:
     column = ART_COLUMNS.get(art_id, "pure")
     return MATRIX.get((path_id, column))

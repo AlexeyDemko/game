@@ -328,6 +328,8 @@ ApplicationWindow {
                                 primary: scene.auraPrimary || "#5d8e82"
                                 secondary: scene.auraSecondary || "#c6bda6"
                                 intensity: game.activeActivityId ? 1.15 : .85
+                                breath: scene.auraBreath || 1
+                                drift: scene.auraDrift || 1
                                 alarmed: window.blockedRows().length > 0
                                 frozen: game.paused || false
                             }
@@ -354,7 +356,8 @@ ApplicationWindow {
                                 anchors.rightMargin: 14; anchors.bottomMargin: 12
                                 width: 76; height: 76
                                 kind: scene.coreSigil || ""
-                                tone: game.accent || "#c99a43"
+                                mark: scene.craftMark || ""
+                                tone: scene.sigilTone || game.accent || "#c99a43"
                                 cycleSeconds: window.activeRow() ? window.activeRow().cycleSeconds : 8
                                 frozen: game.paused || false
                             }

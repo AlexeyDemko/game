@@ -9,7 +9,10 @@ import QtQuick 2.15
 Item {
     id: root
 
-    property string kind: ""          // "faceted" | "rings" | "mirror"
+    property string kind: ""          // "faceted" | "rings" | "mirror" — от пути
+    // Ремесло дорисовывает поверх формы: угли алхимии, знаки письмен, разрывы
+    // Инь. Форма говорит, каким путём шёл, знак — чем за это платил.
+    property string mark: ""          // "" | "embers" | "glyphs" | "broken"
     property color tone: "#c99a43"
     property real cycleSeconds: 8     // pulse period, taken from the active bar
     property bool frozen: false
@@ -47,6 +50,7 @@ Item {
     }
 
     onKindChanged: { outer.requestPaint(); inner.requestPaint() }
+    onMarkChanged: { outer.requestPaint(); inner.requestPaint() }
     onToneChanged: { outer.requestPaint(); inner.requestPaint() }
 
     function paint(ctx, isOuter) {
@@ -55,11 +59,53 @@ Item {
         var cx = width / 2
         var cy = height / 2
         var radius = Math.min(width, height) / 2 - 4
-        ctx.strokeStyle = Qt.rgba(tone.r, tone.g, tone.b, isOuter ? 0.85 : 0.55)
-        ctx.lineWidth = isOuter ? 1.6 : 1.1
+        var faded = mark === "broken" ? 0.72 : 1.0
+        ctx.strokeStyle = Qt.rgba(tone.r, tone.g, tone.b, (isOuter ? 0.85 : 0.55) * faded)
+        ctx.lineWidth = (isOuter ? 1.6 : 1.1) * (mark === "broken" ? 0.85 : 1.0)
+        // Обод Инь рвётся, но только если сборка Canvas это умеет: без проверки
+        // печать не нарисовалась бы вовсе.
+        var dashed = mark === "broken" && typeof ctx.setLineDash === "function"
+        if (dashed) ctx.setLineDash([5, 4])
         if (kind === "faceted") paintFaceted(ctx, cx, cy, radius, isOuter)
         else if (kind === "rings") paintRings(ctx, cx, cy, radius, isOuter)
         else if (kind === "mirror") paintMirror(ctx, cx, cy, radius, isOuter)
+        if (dashed) ctx.setLineDash([])
+        if (isOuter) paintCraft(ctx, cx, cy, radius)
+    }
+
+    // Знак ремесла живёт на ободе печати и никогда не спорит с её сердцевиной.
+    function paintCraft(ctx, cx, cy, radius) {
+        if (mark === "embers") {
+            // Угли по кромке: печь не гаснет, пока Ядро держит.
+            ctx.fillStyle = Qt.rgba(tone.r, tone.g, tone.b, 0.75)
+            for (var i = 0; i < 9; ++i) {
+                var a = Math.PI * 2 * i / 9 + Math.PI / 18
+                var r = radius * (i % 2 === 0 ? 1.02 : 0.9)
+                ctx.beginPath()
+                ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, i % 2 === 0 ? 2.4 : 1.5, 0, Math.PI * 2)
+                ctx.fill()
+            }
+        } else if (mark === "glyphs") {
+            // Короткие штрихи разметки: то, чем формация держит землю.
+            ctx.lineWidth = 1.1
+            for (var k = 0; k < 16; ++k) {
+                var g = Math.PI * 2 * k / 16
+                var length = k % 4 === 0 ? 7 : 4
+                ctx.beginPath()
+                ctx.moveTo(cx + Math.cos(g) * (radius + 1), cy + Math.sin(g) * (radius + 1))
+                ctx.lineTo(cx + Math.cos(g) * (radius + 1 + length), cy + Math.sin(g) * (radius + 1 + length))
+                ctx.stroke()
+            }
+        } else if (mark === "broken") {
+            // Инь ничего не добавляет — она забирает: обод оборван, и в разрыв
+            // уходит тонкая нить вниз.
+            ctx.globalAlpha = 0.5
+            ctx.beginPath()
+            ctx.moveTo(cx, cy + radius * 0.72)
+            ctx.lineTo(cx, cy + radius * 1.25)
+            ctx.stroke()
+            ctx.globalAlpha = 1
+        }
     }
 
     function paintFaceted(ctx, cx, cy, radius, isOuter) {
