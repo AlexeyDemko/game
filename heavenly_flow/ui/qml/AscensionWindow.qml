@@ -25,7 +25,7 @@ ApplicationWindow {
 
     Shortcut { sequence: "F11"; onActivated: window.fullscreen = !window.fullscreen }
     Shortcut { sequence: "Esc"; onActivated: if (window.fullscreen) window.fullscreen = false }
-    property string worldlyFilter: "all"
+    property string worldlyFilter: "available"
     property bool rebirthConfirm: false
     property bool resetConfirm: false
     // Договор первого запуска показывается один раз за сеанс: он не состояние
@@ -123,12 +123,12 @@ ApplicationWindow {
     }
 
     function matchesFilter(status, mastered) {
-        // «Скрыть освоенное» убирает полосы, из которых больше нечего извлечь:
-        // они не исчезают из мира, но перестают занимать глаза.
-        if (worldlyFilter === "unmastered") return !mastered
-        if (worldlyFilter === "all") return true
-        if (worldlyFilter === "available") return status === "available"
-        if (worldlyFilter === "blocked") return status === "blocked" || status === "locked" || status === "rumored"
+        // «Доступно» — то, что можно выбрать прямо сейчас, вместе с
+        // остановленным: остановленная полоса не исчезает с глаз, иначе игрок
+        // теряет из виду то, чем он занят.
+        if (worldlyFilter === "available") return status === "available" || status === "blocked"
+        // «Без освоенного» убирает полосы, из которых больше нечего извлечь.
+        if (worldlyFilter === "unmastered") return !mastered && status !== "locked" && status !== "rumored"
         return true
     }
 
@@ -184,37 +184,74 @@ ApplicationWindow {
         property var barModel: null
         property bool applyFilter: false
         property color titleColor: "#725f43"
+        // Раздел складывается по клику на заголовок. Пятьдесят две полосы в один
+        // столбец нечитаемы даже с фильтром: игрок должен уметь убрать с глаз
+        // целую ветвь, а не листать её.
+        property bool collapsed: false
+
         readonly property int shownCount: window.shownIn(section.barModel, section.applyFilter,
                                                          window.game, window.worldlyFilter)
         Layout.fillWidth: true
         visible: shownCount > 0
-        spacing: 9
+        spacing: 7
 
-        Text {
-            visible: section.title !== ""
-            text: section.title; color: section.titleColor
-            font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0
-            Layout.topMargin: 4
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 26
+            radius: 7
+            color: headArea.containsMouse ? "#e2d9c6" : "transparent"
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8; spacing: 6
+                Text {
+                    text: section.collapsed ? "▸" : "▾"; color: section.titleColor
+                    font.pixelSize: 9
+                }
+                Text {
+                    text: section.title; color: section.titleColor
+                    font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0
+                    Layout.fillWidth: true
+                }
+                Text {
+                    text: section.shownCount; color: "#9a8f7a"; font.pixelSize: 8; font.bold: true
+                }
+            }
+            MouseArea {
+                id: headArea
+                anchors.fill: parent; hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: section.collapsed = !section.collapsed
+            }
         }
-        Repeater {
-            id: bars
-            model: section.barModel
-            delegate: ActivityBar {
-                Layout.fillWidth: true
-                visible: !section.applyFilter || window.matchesFilter(model.statusValue, model.masteredValue)
-                activityIdValue: model.activityId; nameValue: model.activityName
-                descriptionValue: model.descriptionText; effectValue: model.effectText
-                gainValue: model.gainTextValue; statusValue: model.statusValue
-                unlockValue: model.unlockTextValue; blockedValue: model.blockedTextValue
-                sourcesValue: model.sourcesValue; opensValue: model.opensValue
-                priceValue: model.priceValue; activeValue: model.activeValue
-                progressValue: model.progressValue; levelValue: model.levelValue
-                masteredValue: model.masteredValue === true
-                effectVisibleValue: model.effectVisibleValue === true
-                cyclesValue: model.cyclesValue; xpValue: model.xpProgressValue
-                secondsValue: model.cycleSecondsValue
-                accentValue: game.accent || "#5d8e82"
-                onChosen: ascensionBridge.selectActivity(activityIdValue)
+
+        // Две колонки, когда места хватает: полоса занятия читается целиком уже
+        // при 300 пикселях, а тянуть её на всю ширину — значит гонять глаз.
+        GridLayout {
+            Layout.fillWidth: true
+            visible: !section.collapsed
+            columns: width > 660 ? 2 : 1
+            columnSpacing: 9
+            rowSpacing: 8
+            Repeater {
+                id: bars
+                model: section.barModel
+                delegate: ActivityBar {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    visible: !section.applyFilter || window.matchesFilter(model.statusValue, model.masteredValue)
+                    activityIdValue: model.activityId; nameValue: model.activityName
+                    descriptionValue: model.descriptionText; effectValue: model.effectText
+                    gainValue: model.gainTextValue; statusValue: model.statusValue
+                    unlockValue: model.unlockTextValue; blockedValue: model.blockedTextValue
+                    sourcesValue: model.sourcesValue; opensValue: model.opensValue
+                    priceValue: model.priceValue; activeValue: model.activeValue
+                    progressValue: model.progressValue; levelValue: model.levelValue
+                    masteredValue: model.masteredValue === true
+                    effectVisibleValue: model.effectVisibleValue === true
+                    cyclesValue: model.cyclesValue; xpValue: model.xpProgressValue
+                    secondsValue: model.cycleSecondsValue
+                    accentValue: game.accent || "#5d8e82"
+                    onChosen: ascensionBridge.selectActivity(activityIdValue)
+                }
             }
         }
     }
@@ -552,11 +589,11 @@ ApplicationWindow {
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 5
                             Text {
-                                text: "ЧЕМ ОПЛАЧИВАТЬ ЭТУ ЖИЗНЬ"; color: "#725f43"
+                                text: "ЧЕМ ЗАНЯТЬСЯ"; color: "#725f43"
                                 font.pixelSize: 9; font.bold: true; font.letterSpacing: 1.0; Layout.fillWidth: true
                             }
                             Repeater {
-                                model: [["all", "ВСЕ"], ["available", "ДОСТУПНО"], ["blocked", "ЗАКРЫТО"], ["unmastered", "БЕЗ ОСВОЕННОГО"]]
+                                model: [["available", "ДОСТУПНО"], ["unmastered", "БЕЗ ОСВОЕННОГО"], ["all", "ПОКАЗАТЬ ВСЁ"]]
                                 delegate: Rectangle {
                                     required property var modelData
                                     implicitWidth: filterText.implicitWidth + 16; implicitHeight: 22; radius: 11
@@ -570,11 +607,16 @@ ApplicationWindow {
                     }
 
                     ScrollView {
+                        id: practiceScroll
+                        // Ширина задаётся явно, иначе ScrollView выводит её из
+                        // содержимого, содержимое — из ScrollView, и связь
+                        // замыкается: колонка схлопывается в минимум.
+                        contentWidth: availableWidth
                         Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                         ColumnLayout {
-                            x: 14; width: parent.width - 28; spacing: 9
+                            x: 14; width: practiceScroll.availableWidth - 28; spacing: 9
 
                             BarSection { title: "ОБЩИЕ ПРАКТИКИ"; barModel: cultivationModel; applyFilter: true; titleColor: "#42655b" }
                             BarSection { title: "МИРСКОЙ ТРУД"; barModel: livelihoodModel; applyFilter: true }
@@ -630,10 +672,15 @@ ApplicationWindow {
 
                         // ------------------------------------------ «Жизнь»
                         ScrollView {
+                            id: lifeScroll
+                            // Ширина задаётся явно, иначе ScrollView выводит её из
+                            // содержимого, содержимое — из ScrollView, и связь
+                            // замыкается: колонка схлопывается в минимум.
+                            contentWidth: availableWidth
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                x: 14; width: parent.width - 28; spacing: 10
+                                x: 14; width: lifeScroll.availableWidth - 28; spacing: 10
 
                                 Rectangle {
                                     Layout.fillWidth: true; Layout.topMargin: 12
@@ -811,10 +858,15 @@ ApplicationWindow {
 
                         // ------------------------------------ «Культивация»
                         ScrollView {
+                            id: artScroll
+                            // Ширина задаётся явно, иначе ScrollView выводит её из
+                            // содержимого, содержимое — из ScrollView, и связь
+                            // замыкается: колонка схлопывается в минимум.
+                            contentWidth: availableWidth
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                x: 14; width: parent.width - 28; spacing: 9
+                                x: 14; width: artScroll.availableWidth - 28; spacing: 9
 
                                 Rectangle {
                                     visible: game.breakthrough && game.breakthrough.needsPath
@@ -989,10 +1041,15 @@ ApplicationWindow {
 
                         // -------------------------------------------- «Дао»
                         ScrollView {
+                            id: memoryScroll
+                            // Ширина задаётся явно, иначе ScrollView выводит её из
+                            // содержимого, содержимое — из ScrollView, и связь
+                            // замыкается: колонка схлопывается в минимум.
+                            contentWidth: availableWidth
                             clip: true
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                x: 14; width: parent.width - 28; spacing: 9
+                                x: 14; width: memoryScroll.availableWidth - 28; spacing: 9
 
                                 Rectangle {
                                     visible: window.reveal.origins === true
