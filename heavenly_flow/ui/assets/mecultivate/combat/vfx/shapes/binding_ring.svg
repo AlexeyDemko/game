@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128" viewBox="0 0 256 128">
+<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#ffe5ae" stop-opacity=".9"/><stop offset=".48" stop-color="#bd883f" stop-opacity=".18"/><stop offset="1" stop-color="#fff3ce" stop-opacity=".8"/></linearGradient></defs>
+<ellipse cx="128" cy="64" rx="109" ry="42" fill="none" stroke="#dfa255" stroke-width="17" opacity=".11"/>
+<ellipse cx="128" cy="64" rx="109" ry="42" fill="none" stroke="#ffda86" stroke-width="8" opacity=".2"/>
+<ellipse cx="128" cy="64" rx="109" ry="42" fill="none" stroke="#523e2b" stroke-width="4" opacity=".42"/>
+<ellipse cx="128" cy="64" rx="109" ry="42" fill="none" stroke="url(#g)" stroke-width="2.7"/>
+<ellipse cx="128" cy="64" rx="97" ry="34" fill="none" stroke="#ffdb90" stroke-width="1" opacity=".5" stroke-dasharray="24 8 3 8"/>
+<path d="M19 59l9 5-9 5-8-5zm218 0l8 5-8 5-9-5zM124 19l4-7 4 7-4 7zm0 90l4-7 4 7-4 7z" fill="#ffe8b1" opacity=".8"/>
+<path d="M46 37l7 7m-7 47l7-7m150-40l7-7m-7 47l7 7" stroke="#eeca84" stroke-width="2" opacity=".65"/>
+</svg>

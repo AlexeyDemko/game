@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="192" viewBox="0 0 256 192">
+ <defs>
+  <linearGradient id="gold" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#fff4d0" stop-opacity=".46"/><stop offset=".35" stop-color="#f6c76e" stop-opacity=".30"/><stop offset=".65" stop-color="#d99541" stop-opacity=".17"/><stop offset="1" stop-color="#f7cb82" stop-opacity=".04"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#ffcc66" stop-opacity=".55"/><stop offset=".5" stop-color="#f3ae36" stop-opacity=".18"/><stop offset="1" stop-color="#ffbd45" stop-opacity="0"/></radialGradient>
+ </defs>
+ <ellipse cx="153" cy="96" rx="102" ry="91" fill="url(#halo)"/>
+ <path d="M27 74L105 61L125 37Q138 31 145 39Q157 29 168 39Q184 34 191 46Q207 44 216 58L228 83Q233 94 222 103L214 114Q205 124 186 122L179 145L138 154L110 140L29 124Z" fill="none" stroke="#ffc356" stroke-width="12" opacity=".14"/>
+ <path d="M27 74L105 61L125 37Q138 31 145 39Q157 29 168 39Q184 34 191 46Q207 44 216 58L228 83Q233 94 222 103L214 114Q205 124 186 122L179 145L138 154L110 140L29 124Z" fill="url(#gold)" stroke="#ffe3a8" stroke-opacity=".65" stroke-width="1.8"/>
+ <path d="M142 40L161 77Q161 89 149 91L130 63M168 42L185 79Q187 91 174 94L155 87M194 49L208 82Q211 95 196 98L182 93M116 118L149 112L167 91Q174 84 184 92L193 106L173 131L141 134" fill="none" stroke="#ffde99" stroke-opacity=".35" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M125 42L137 42M153 39L162 41M177 42L186 47M201 51L211 63M45 81L104 71" fill="none" stroke="#fff9e7" stroke-opacity=".88" stroke-width="2" stroke-linecap="round"/>
+ <path d="M20 77L74 80M8 107L94 107M30 126L99 121" stroke="#ffe2a0" stroke-width="2" opacity=".65"/>
+</svg>

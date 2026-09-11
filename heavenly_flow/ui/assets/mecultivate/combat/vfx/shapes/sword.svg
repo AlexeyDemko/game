@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128" viewBox="0 0 256 128">
+ <defs>
+  <linearGradient id="blade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#effff5" stop-opacity=".12"/><stop offset=".46" stop-color="#afffe3" stop-opacity=".32"/><stop offset=".52" stop-color="#56e2cb" stop-opacity=".12"/><stop offset="1" stop-color="#1d9aa5" stop-opacity=".02"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#72ffce" stop-opacity=".6"/><stop offset=".45" stop-color="#31d7bd" stop-opacity=".22"/><stop offset="1" stop-color="#11c4a1" stop-opacity="0"/></radialGradient>
+ </defs>
+ <ellipse cx="150" cy="64" rx="105" ry="39" fill="url(#glow)"/>
+ <path d="M72 57L200 53L246 64L200 75L72 71Z" fill="none" stroke="#42f7c6" stroke-width="12" opacity=".13"/>
+ <path d="M72 57L200 53L246 64L200 75L72 71Z" fill="url(#blade)" stroke="#9bffe0" stroke-width="1.2" stroke-opacity=".76"/>
+ <path d="M82 62L238 64L94 65" fill="none" stroke="#f0fff8" stroke-width="1.3" stroke-opacity=".88"/>
+ <path d="M80 42Q68 52 68 64Q68 76 80 86L69 82L60 68L28 69L21 64L28 59L60 60L69 46Z" fill="#69d6c7" fill-opacity=".10" stroke="#b7ffeb" stroke-opacity=".5" stroke-width="1.4"/>
+ <path d="M57 61L30 61M57 66L30 66" stroke="#d0fff3" stroke-opacity=".4" stroke-width="1"/>
+ <path d="M23 64Q-2 72 10 84Q24 91 40 85" fill="none" stroke="#89fce2" stroke-opacity=".25" stroke-width="1.6"/>
+</svg>

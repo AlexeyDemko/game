@@ -1060,7 +1060,11 @@ class AscensionIncrementalTests(unittest.TestCase):
         bridge = AscensionBridge(model=self.model)
         try:
             self.assertEqual("Закалка тела", bridge.state["realmName"])
-            self.assertEqual(20, len(bridge.activities))
+            # The bridge contract is to forward the model projection.  A fixed
+            # content count made this Qt-only check fail whenever visibility
+            # rules changed while both bridge and model were correct.
+            self.assertEqual(self.model.presentation()["activities"], bridge.activities)
+            self.assertGreater(len(bridge.activities), 0)
             self.assertFalse(bridge.paused)
             bridge.togglePause()
             self.assertTrue(bridge.paused)

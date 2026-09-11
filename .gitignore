@@ -35,3 +35,16 @@ dist/
 
 # Локальные черновики и мусор
 _to_delete/
+
+# Отработанные патч-скрипты и дубли-черновики (не исходники)
+heavenly_flow/_b5d/
+heavenly_flow/_job_patch_*.py
+heavenly_flow/_win_patch.py
+heavenly_flow/heavenly_flow/
+
+# Локальный вывод генераторов и черновики карт
+output/
+heavenly_flow/ui/assets/maps/mecultivate/candidates/
+
+# Сгенерированные артефакты Combat Lab (рендеры, превью, смоук-снимки)
+combat_lab/artifacts/

@@ -1,14 +1,16 @@
 # Heavenly Flow — Production Roadmap
 
 Версия: 2.0, 13 августа 2026  
-Статус: канонический порядок работ после forensic audit  
+Статус: каноническая история вех основной кампании M0–M10; не является планом MeCultivate
 Принцип: сначала доказать причинный минутный цикл и одну глубокую провинцию; затем делать инфраструктуру длинной кампании, локализацию и расширение.
+
+Актуальное направление новой игры: [`actual/README.md`](actual/README.md).
 
 ## Как пользоваться roadmap
 
 Этот файл — краткий execution index. Полные задачи, формулы, риски, тесты и Definition of Done находятся в:
 
-- [`design/MASTER_DEVELOPMENT_PLAN.md`](design/MASTER_DEVELOPMENT_PLAN.md) — audit, core experience, milestones и ближайшие сессии;
+- [`archive/2026-08-22-pre-mecultivate/design/MASTER_DEVELOPMENT_PLAN.md`](archive/2026-08-22-pre-mecultivate/design/MASTER_DEVELOPMENT_PLAN.md) — исторический audit, core experience и выполненные milestones;
 - [`design/SYSTEMS_DESIGN.md`](design/SYSTEMS_DESIGN.md) — system contracts, formulas, state machines and invariants;
 - [`design/VERTICAL_SLICE.md`](design/VERTICAL_SLICE.md) — Reedfall Basin и поминутный опыт;
 - [`design/WORLD_AND_NARRATIVE_BIBLE.md`](design/WORLD_AND_NARRATIVE_BIBLE.md) — sect, quests, events and story scenes;
@@ -276,7 +278,10 @@ Out of scope: new art, all methods, economy, save/load, broad event pack.
 | Sects/conflicts considered one working system | Unify duplicate models in M7 | Runtime dicts and unused managers diverge |
 | Current random events described as causal | Replace Director contract | Cause/source/place eligibility are not mandatory, rewards/enemies created on demand |
 
-`docs/GDD.md` remains vision/source document. `docs/CURRENT_STATE_AUDIT.md` remains a dated pre-forensic audit and must not be used as completion evidence. После первого implementation PR рекомендуется переместить копию текущего historical roadmap section и `CURRENT_STATE_AUDIT.md` в новый dated archive folder, оставив redirect-note; сейчас файлы не удаляются.
+`docs/GDD.md` остаётся источником систем и контента основной кампании.
+Датированный pre-forensic audit уже перенесён в
+`docs/archive/2026-08-22-pre-mecultivate/CURRENT_STATE_AUDIT.md` и не является
+свидетельством текущей готовности.
 
 ---
 

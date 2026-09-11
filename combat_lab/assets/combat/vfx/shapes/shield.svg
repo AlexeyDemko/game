@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="320" viewBox="0 0 256 320">
+ <defs>
+  <radialGradient id="glass"><stop stop-color="#64e6d8" stop-opacity=".04"/><stop offset=".68" stop-color="#4bcbbd" stop-opacity=".12"/><stop offset=".94" stop-color="#8cffee" stop-opacity=".5"/><stop offset="1" stop-color="#effff9" stop-opacity=".9"/></radialGradient>
+  <radialGradient id="glow"><stop offset=".6" stop-color="#53e5d6" stop-opacity="0"/><stop offset=".8" stop-color="#60e5d4" stop-opacity=".22"/><stop offset="1" stop-color="#60e5d4" stop-opacity="0"/></radialGradient>
+ </defs>
+ <ellipse cx="128" cy="160" rx="123" ry="157" fill="url(#glow)"/>
+ <ellipse cx="128" cy="160" rx="93" ry="131" fill="url(#glass)" stroke="#246b72" stroke-width="5"/>
+ <ellipse cx="128" cy="160" rx="91" ry="129" fill="none" stroke="#d9fff1" stroke-width="2.5"/>
+ <path d="M140 33C212 48 239 181 178 260M83 58C27 112 36 230 92 273" fill="none" stroke="#a3ffec" stroke-width="4" stroke-linecap="round"/>
+ <path d="M70 91Q147 42 190 110M63 235Q130 279 189 216" fill="none" stroke="#b5ffec" stroke-width="1.5" opacity=".52"/>
+ <path d="M67 140L100 119L132 139L132 178L100 197L67 178ZM132 139L165 119L197 139L197 178L165 197L132 178" fill="none" stroke="#94f8e0" stroke-width="1" opacity=".18"/>
+</svg>

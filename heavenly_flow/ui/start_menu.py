@@ -18,7 +18,7 @@ class StartMenuDialog(QDialog):
         self.selected_slot = ""
         self.setWindowTitle("Heavenly Flow")
         self.setModal(True)
-        self.setFixedSize(470, 536)
+        self.setFixedSize(470, 594)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet("""
             QDialog {
@@ -98,6 +98,12 @@ class StartMenuDialog(QDialog):
         ascension_button.clicked.connect(self._ascension)
         layout.addWidget(ascension_button)
 
+        prototype_button = QPushButton("MECULTIVATE · В РАЗРАБОТКЕ")
+        prototype_button.setObjectName("mecultivate")
+        prototype_button.setToolTip("Текущая играбельная сборка: свободная карта, время и поиск своего Пути.")
+        prototype_button.clicked.connect(self._mecultivate)
+        layout.addWidget(prototype_button)
+
         autosave = next((row for row in self.save_slots if row.get("slotId") == "autosave"), None)
         continue_button = QPushButton("CONTINUE")
         continue_button.setEnabled(autosave is not None)
@@ -142,6 +148,11 @@ class StartMenuDialog(QDialog):
 
     def _ascension(self) -> None:
         self.selected_action = "ascension"
+        self.selected_slot = ""
+        self.accept()
+
+    def _mecultivate(self) -> None:
+        self.selected_action = "mecultivate"
         self.selected_slot = ""
         self.accept()
 

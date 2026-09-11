@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="384" viewBox="0 0 320 384">
+ <defs>
+  <radialGradient id="shell"><stop stop-color="#aaffec" stop-opacity="0"/><stop offset=".75" stop-color="#5bf5d8" stop-opacity=".015"/><stop offset=".90" stop-color="#6efadd" stop-opacity=".05"/><stop offset=".97" stop-color="#a5ffee" stop-opacity=".22"/><stop offset="1" stop-color="#dafff3" stop-opacity=".48"/></radialGradient>
+  <radialGradient id="aura"><stop offset=".7" stop-color="#64ffdb" stop-opacity="0"/><stop offset=".85" stop-color="#73fddd" stop-opacity=".15"/><stop offset="1" stop-color="#79eada" stop-opacity="0"/></radialGradient>
+  <linearGradient id="rim" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#effffa" stop-opacity=".08"/><stop offset=".25" stop-color="#d5ffef" stop-opacity=".90"/><stop offset=".5" stop-color="#79ffd9" stop-opacity=".16"/><stop offset=".76" stop-color="#b3fff0" stop-opacity=".78"/><stop offset="1" stop-color="#91fbe4" stop-opacity=".05"/></linearGradient>
+ </defs>
+ <ellipse cx="160" cy="192" rx="157" ry="190" fill="url(#aura)"/>
+ <ellipse cx="160" cy="192" rx="130" ry="166" fill="url(#shell)" stroke="url(#rim)" stroke-width="2"/>
+ <path d="M90 53C3 111 29 291 119 346M186 29C279 47 331 222 241 314" fill="none" stroke="url(#rim)" stroke-width="1.1"/>
+ <path d="M48 228C98 271 229 271 276 223M62 127C124 99 221 101 266 145" fill="none" stroke="#b6ffe7" stroke-opacity=".07" stroke-width="1.4"/>
+</svg>

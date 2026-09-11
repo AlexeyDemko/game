@@ -25,6 +25,7 @@ from core.engine import GameEngine
 from core.time_system import TimeSpeed
 from ui.ascension_bridge import AscensionBridge
 from ui.companion_bridge import CompanionBridge
+from ui.mecultivate_prototype_bridge import MeCultivatePrototypeBridge
 from ui.qml_bridge import GameBridge
 from ui.start_menu import StartMenuDialog
 
@@ -99,6 +100,19 @@ def main() -> None:
             QMessageBox.critical(None, "Heavenly Flow", "Не удалось открыть Путь Вознесения.")
             sys.exit(1)
         app.aboutToQuit.connect(ascension_bridge.saveNow)
+        sys.exit(app.exec())
+
+    if start_menu.selected_action == "mecultivate":
+        qml_engine = QQmlApplicationEngine()
+        prototype_bridge = MeCultivatePrototypeBridge(parent=qml_engine)
+        qml_engine.rootContext().setContextProperty("mecultivateBridge", prototype_bridge)
+        qml_path = PROJECT_ROOT / "ui" / "qml" / "MeCultivatePrototypeWindow.qml"
+        qml_engine.load(QUrl.fromLocalFile(str(qml_path)))
+        if not qml_engine.rootObjects():
+            QMessageBox.critical(None, "Heavenly Flow", "Не удалось открыть MeCultivate.")
+            sys.exit(1)
+        # MeCultivate still has no production save; its run schema arrives with
+        # the life/rebirth milestone rather than being improvised in the UI.
         sys.exit(app.exec())
 
     engine = GameEngine()

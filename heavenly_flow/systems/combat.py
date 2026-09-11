@@ -55,6 +55,8 @@ class CombatSkill:
     counters: List[str] = field(default_factory=list)
     produces_tags: List[str] = field(default_factory=list)
     consumes_tags: List[str] = field(default_factory=list)
+    max_uses: int = 0
+    uses_spent: int = 0
 
     def get_effective_power(self) -> int:
         return max(1, int(self.base_power * (1.0 + self.mastery / 250.0)))
@@ -64,7 +66,8 @@ class CombatSkill:
             self.current_cooldown -= 1
 
     def can_use(self, current_qi: int) -> bool:
-        return self.current_cooldown <= 0 and current_qi >= self.qi_cost
+        has_uses = self.max_uses <= 0 or self.uses_spent < self.max_uses
+        return has_uses and self.current_cooldown <= 0 and current_qi >= self.qi_cost
 
 
 @dataclass
@@ -106,6 +109,7 @@ class Combatant:
     combat_policy: Dict = field(default_factory=dict)
     status_tags: set[str] = field(default_factory=set)
     actions_taken: int = 0
+    retreat_below: float = COMBAT_FLEE_HP_THRESHOLD
 
     def get_effective_stat(self, stat_name: str) -> int:
         base_value = int(getattr(self, stat_name))
@@ -159,7 +163,7 @@ class Combatant:
             return CombatAction.SPECIAL, "surrender"
         # Retreat should be a dramatic last resort, not the default ending of
         # every short duel. One attempt is allowed only near collapse.
-        if hp_ratio < COMBAT_FLEE_HP_THRESHOLD and self.flee_attempts < 1:
+        if hp_ratio < max(0.0, min(1.01, self.retreat_below)) and self.flee_attempts < 1:
             self.flee_attempts += 1
             return CombatAction.FLEE, None
         if hp_ratio < COMBAT_DEFEND_HP_THRESHOLD and self.flee_attempts >= 1:
@@ -508,6 +512,7 @@ class CombatSystem:
                     produced_tags: list[str] = []
                     if skill:
                         skill.current_cooldown = max(1, skill.cooldown)
+                        skill.uses_spent += 1
                         action_text = f"uses {skill.name}"
                         effect_labels, consumed_tags, produced_tags = self._apply_typed_skill_effects(
                             actor, target, skill,

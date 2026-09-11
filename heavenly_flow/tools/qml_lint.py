@@ -29,7 +29,7 @@ AMBIENT = {
     "Date", "Number", "String", "Object", "Array", "Boolean", "undefined",
     "arguments", "print", "isNaN", "parseInt", "parseFloat",
     # Context properties installed by the Python bridges.
-    "ascensionBridge", "companionBridge", "gameBridge",
+    "ascensionBridge", "companionBridge", "gameBridge", "mecultivateBridge",
 }
 
 # QML grouped properties: `font.pixelSize` is one property, not a reference to
@@ -48,11 +48,46 @@ PROPERTY_DECLARATION = re.compile(
     r"^\s*(?:readonly\s+|default\s+)?property\s+[A-Za-z_<>\"][A-Za-z0-9_<>.\"]*\s+([A-Za-z_][A-Za-z0-9_]*)",
     re.MULTILINE)
 FUNCTION_DECLARATION = re.compile(r"\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)")
+# Parameters of anonymous and arrow functions are in scope just like named ones.
+# Without these two the checker reports every `filter(function(value) ...)` as a
+# missing id, and a checker that cries wolf stops being read.
+ANONYMOUS_FUNCTION = re.compile(r"\bfunction\s*\(([^)]*)\)")
+ARROW_FUNCTION = re.compile(r"(?:\(([^)]*)\)|([A-Za-z_][A-Za-z0-9_]*))\s*=>")
 VAR_DECLARATION = re.compile(r"\b(?:var|let|const)\s+([A-Za-z_][A-Za-z0-9_]*)")
 SIGNAL_DECLARATION = re.compile(r"^\s*signal\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 INLINE_COMPONENT = re.compile(r"^\s*component\s+([A-Za-z_][A-Za-z0-9_]*)\s*:", re.MULTILINE)
 TYPE_USAGE = re.compile(r"(?:^|[\s:\[])([A-Z][A-Za-z0-9_]*)\s*\{")
 IMPORT_LINE = re.compile(r'^\s*import\s+(?:"([^"]+)"|([A-Za-z0-9_.]+))', re.MULTILINE)
+
+# Свойство, повторяющее член базового типа, не переопределяет его, а ломает
+# загрузку компонента целиком: «data is a read-only property». Без PySide6 это
+# видно только так, поэтому список членов QQuickItem держится здесь.
+# Полноэкранный MouseArea, объявленный последним, перекрывает все метки: при
+# равном z побеждает объявленный ниже, и щелчок по метке не доходит никогда.
+# Без Qt это видно только так — по порядку объявлений и отсутствию z.
+MOUSE_AREA = re.compile(r"\bMouseArea\s*\{")
+FULL_FILL = re.compile(r"anchors\.fill\s*:\s*parent")
+Z_ASSIGNMENT = re.compile(r"^\s*z\s*:", re.MULTILINE)
+
+# Имя метода или свойства, занятое глобальной функцией JavaScript, роняет
+# загрузку компонента с «Illegal method name». Ошибка приходит только из
+# движка, поэтому без Qt она видна одним способом — списком.
+JS_GLOBALS = {
+    "escape", "unescape", "eval", "parseInt", "parseFloat", "isNaN",
+    "isFinite", "encodeURI", "decodeURI", "encodeURIComponent",
+    "decodeURIComponent", "print", "gc", "Math", "JSON", "Date", "Object",
+    "Array", "String", "Number", "Boolean", "Function", "RegExp", "Error",
+    "Promise", "Symbol", "Map", "Set", "arguments",
+}
+
+ITEM_MEMBERS = {
+    "data", "children", "resources", "state", "states", "transitions", "parent",
+    "childrenRect", "anchors", "baselineOffset", "clip", "focus", "activeFocus",
+    "activeFocusOnTab", "rotation", "scale", "transformOrigin", "transform",
+    "smooth", "antialiasing", "implicitWidth", "implicitHeight", "layer",
+    "containmentMask", "enabled", "visible", "visibleChildren", "opacity",
+    "width", "height", "x", "y", "z", "objectName",
+}
 
 # Types that come from the modules this project imports. Not exhaustive Qt —
 # just what the project may legitimately use.
@@ -69,11 +104,13 @@ KNOWN_TYPES = {
     "OpacityAnimator", "ScaleAnimator", "XAnimator", "YAnimator", "Animator",
     "Button", "Label", "ScrollView", "ScrollBar", "TabBar", "TabButton", "Slider",
     "CheckBox", "RadioButton", "ComboBox", "SpinBox", "TextField", "TextArea",
-    "ToolTip", "Popup", "Dialog", "Menu", "MenuItem", "StackView", "SwipeView",
+    "ToolTip", "Popup", "Dialog", "Menu", "MenuItem", "MenuSeparator", "StackView", "SwipeView",
     "ItemDelegate", "Switch", "ProgressBar", "BusyIndicator", "Frame", "Pane",
     "RowLayout", "ColumnLayout", "GridLayout", "StackLayout", "Layout",
     "SystemPalette", "FontLoader", "Shortcut", "DragHandler", "TapHandler",
+    "ScrollIndicator", "PageIndicator", "Tumbler", "DelayButton", "RangeSlider",
     "HoverHandler", "WheelHandler", "PinchHandler",
+    "Scale", "SoundEffect",
 }
 
 
@@ -158,13 +195,41 @@ def check_file(path: Path, available_types: set[str]) -> list[str]:
         if relative and not (path.parent / relative).is_dir():
             problems.append(f"{path.name}:{_line_of(code, match.start())}: импортируется папка '{relative}', которой нет")
 
+    areas = [match.start() for match in MOUSE_AREA.finditer(code)]
+    if len(areas) > 1 and not Z_ASSIGNMENT.search(code):
+        last = areas[-1]
+        # Опасен только тот, кто лежит прямо в корневом элементе: он накрывает
+        # весь файл. Вложенные MouseArea живут в своих поддеревьях и не мешают.
+        at_root = code[:last].count("{") - code[:last].count("}") == 1
+        if at_root and FULL_FILL.search(code[last:last + 400]):
+            problems.append(
+                f"{path.name}:{_line_of(code, last)}: MouseArea во весь корень объявлен "
+                f"после других MouseArea и перекроет их — тем, кто выше, нужен z")
+
+    for match in PROPERTY_DECLARATION.finditer(code):
+        name = match.group(1)
+        if name in ITEM_MEMBERS:
+            problems.append(
+                f"{path.name}:{_line_of(code, match.start())}: свойство '{name}' "
+                f"повторяет член базового типа — компонент не загрузится")
+
     declared = set(seen)
     declared |= {row.group(1) for row in PROPERTY_DECLARATION.finditer(code)}
     declared |= {row.group(1) for row in SIGNAL_DECLARATION.finditer(code)}
     declared |= {row.group(1) for row in VAR_DECLARATION.finditer(code)}
     for match in FUNCTION_DECLARATION.finditer(code):
+        if match.group(1) in JS_GLOBALS:
+            problems.append(
+                f"{path.name}:{_line_of(code, match.start())}: метод "
+                f"'{match.group(1)}' повторяет глобальную функцию JavaScript — "
+                f"компонент не загрузится (Illegal method name)")
         declared.add(match.group(1))
         declared |= {row.strip() for row in match.group(2).split(",") if row.strip()}
+    for match in ANONYMOUS_FUNCTION.finditer(code):
+        declared |= {row.strip() for row in match.group(1).split(",") if row.strip()}
+    for match in ARROW_FUNCTION.finditer(code):
+        group = match.group(1) if match.group(1) is not None else match.group(2)
+        declared |= {row.strip() for row in group.split(",") if row.strip()}
 
     reported: set[str] = set()
     for match in IDENTIFIER.finditer(code):

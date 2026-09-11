@@ -1,0 +1,1515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src 'unsafe-inline' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Heavenly Flow Loop</title>
+<style>:root{color-scheme:light dark;background:light-dark(rgb(255 255 255), rgb(24 24 24))}html,body{margin:0}body{box-sizing:border-box;padding:1rem;background:inherit}iframe{display:block;width:100%;height:calc(100vh - 2rem);margin:0 auto;border:0}</style>
+</head>
+<body>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Heavenly Flow Loop" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;referrer&quot; content=&quot;no-referrer&quot;&gt;
+&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#x27;none&#x27;; script-src &#x27;unsafe-inline&#x27; &#x27;unsafe-eval&#x27; &#x27;wasm-unsafe-eval&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src &#x27;unsafe-inline&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src &#x27;none&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;&quot;&gt;
+&lt;title&gt;Heavenly Flow Loop&lt;/title&gt;
+&lt;style&gt;:root {
+  color-scheme: light dark;
+  background-color: var(
+    --background,
+    var(--color-background-primary, light-dark(rgb(255 255 255), rgb(24 24 24)))
+  ) !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: var(
+    --color-background-primary,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --card: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  --card-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --popover: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255), rgb(45 45 45))
+  );
+  --popover-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --primary: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --primary-foreground: var(
+    --color-text-inverse,
+    light-dark(rgb(255 255 255), rgb(13 13 13))
+  );
+  --secondary: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%))
+  );
+  --secondary-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: var(
+    --color-text-secondary,
+    light-dark(rgb(26 28 31 / 49.4%), rgb(255 255 255 / 49.8%))
+  );
+  --accent: var(
+    --color-background-info,
+    light-dark(rgb(229 242 255), rgb(13 39 63))
+  );
+  --accent-foreground: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --destructive: var(
+    --color-text-warning,
+    light-dark(rgb(226 85 7), rgb(255 133 73))
+  );
+  --border: var(
+    --color-border-secondary,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+  --input: var(
+    --color-border-primary,
+    light-dark(
+      rgb(26 28 31 / 11.8%),
+      color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+    )
+  );
+  --ring: var(
+    --color-ring-primary,
+    light-dark(rgb(51 156 255), rgb(131 195 255 / 76%))
+  );
+  --font-size-base: var(--font-text-md-size, 14px);
+  --blue: light-dark(rgb(51 156 255), rgb(51 156 255));
+  --orange: light-dark(rgb(226 85 7), rgb(251 106 34));
+  --green: light-dark(rgb(0 162 64), rgb(64 201 119));
+  --red: light-dark(rgb(224 46 42), rgb(255 103 100));
+  --purple: light-dark(rgb(146 79 247), rgb(173 123 249));
+  --yellow: light-dark(rgb(255 195 0), rgb(255 210 64));
+  --viz-series-1: var(--primary);
+  --viz-series-2: light-dark(rgb(243 136 59), rgb(245 154 86));
+  --viz-series-3: light-dark(rgb(93 201 119), rgb(116 213 139));
+  --viz-series-4: light-dark(rgb(235 119 177), rgb(240 143 192));
+  --viz-series-5: light-dark(rgb(155 121 236), rgb(170 145 239));
+  --viz-series-6: light-dark(rgb(58 185 177), rgb(90 203 194));
+
+  /* Internal implementation variables; not part of the agent contract. */
+  --font-sans: -apple-system, system-ui, &quot;Segoe UI&quot;, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;,
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 430;
+  --font-weight-medium: 500;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --radius: var(--border-radius-lg, 12.5px);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 17 17&#x27;%3E%3Cpath d=&#x27;M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z&#x27;/%3E%3C/svg%3E&quot;);
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+}
+
+:root[data-theme=&quot;light&quot;] {
+  color-scheme: light;
+}
+
+:root[data-theme=&quot;dark&quot;] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html &gt; body {
+  /* Preserve MCP aliases for older inline renderers without creating :root cycles. */
+  --color-background-primary: var(
+    --background,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --color-text-primary: var(
+    --foreground,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --color-border-secondary: var(
+    --border,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+
+  margin: 0;
+  padding: 5px;
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans) !important;
+  font-size: var(--font-size-normal);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: pointer;
+  font-weight: var(--font-weight-medium, 500);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+
+h1 {
+  font-size: var(--font-size-h1);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--font-size-h3);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+b,
+strong,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+}
+
+.table :is(th, td) {
+  padding-block: 10px;
+  padding-inline: 0 24px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table-responsive &gt; .table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.table :is(caption, thead th) {
+  font-weight: 600;
+}
+
+.table thead th {
+  padding-block: 8px;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+
+.table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.table.table-sm :is(th, td) {
+  padding-block: 6px;
+}
+
+.table.table-sm :is(th, td):not(:last-child) {
+  padding-inline-end: 16px;
+}
+
+.table :is(.text-end, [align=&quot;right&quot;]) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(.text-center, [align=&quot;center&quot;]) {
+  text-align: center;
+}
+
+.table .text-nowrap {
+  white-space: nowrap;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  corner-shape: superellipse(1.5);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+#widget &gt; :not(.card, .progress) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: none;
+  font-size: var(--font-size-tooltip);
+  line-height: var(--line-height-tooltip);
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.progress {
+  display: flex;
+  height: 6px;
+  margin-block: calc((var(--line-height-normal, 1.5em) - 6px) / 2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+}
+
+.progress-bar {
+  height: 100%;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--viz-series-1);
+}
+
+.viz-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  color: var(--accent-foreground);
+  background: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
+small,
+.text-small,
+.viz-badge {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls &gt; .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls &gt; .form-label &gt; :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+.btn {
+  appearance: button;
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btn:is(.btn-block, .viz-tile) {
+  inline-size: 100%;
+}
+
+.btn.viz-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.btn {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn-primary {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: padding-box;
+}
+
+.btn-primary .text-muted {
+  color: color-mix(in srgb, var(--primary-foreground) 50%, transparent);
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: padding-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+.form-control[type=&quot;file&quot;] {
+  padding: 0;
+  overflow: hidden;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control[type=&quot;file&quot;]::file-selector-button {
+  min-height: 26px;
+  margin-right: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--input);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: inherit;
+  font: inherit;
+}
+
+.form-control[type=&quot;file&quot;]:not(:disabled):hover::file-selector-button {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-control-color[type=&quot;color&quot;] {
+  width: 40px;
+  height: 28px;
+  padding: 3px;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 4px);
+  corner-shape: superellipse(1.5);
+}
+
+textarea.form-control {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 32px 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 10px) 50%;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-select:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-check {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+  border-color: var(--input);
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background-color: var(--secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: &quot;&quot;;
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+}
+
+.form-check-input[type=&quot;radio&quot;] {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+}
+
+.form-check-input[type=&quot;radio&quot;]:checked {
+  border: 2px solid var(--primary);
+  background:
+    radial-gradient(circle, var(--primary-foreground) 0 2.5px, transparent 3px),
+    var(--primary);
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+  box-shadow: var(--shadow-sm);
+  content: &quot;&quot;;
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--primary);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  border: 0;
+  accent-color: var(--primary);
+  background: linear-gradient(
+      color-mix(in srgb, var(--foreground) 7%, transparent),
+      color-mix(in srgb, var(--foreground) 7%, transparent)
+    )
+    center / 100% 2px no-repeat;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-webkit-slider-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+  [aria-pressed=&quot;true&quot;],
+  [aria-selected=&quot;true&quot;],
+  .is-selected
+) {
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.btn.viz-tile:is([aria-pressed=&quot;true&quot;], [aria-selected=&quot;true&quot;], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+#widget &gt; svg {
+  width: 100%;
+}
+
+/* Model-authored chart rules can otherwise stretch icons after these styles load. */
+svg.lucide {
+  display: block;
+  width: 16px !important;
+  height: 16px !important;
+  flex: none;
+  margin: 0 !important;
+  stroke-width: 1.6;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+
+html&gt;body{padding:0}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div id=&quot;hf-loop-prototype&quot; aria-label=&quot;Интерактивный черновик игрового цикла Heavenly Flow&quot;&gt;
+  &lt;style&gt;
+    #hf-loop-prototype {
+      --hf-bg: light-dark(#edf2ec, #0d182a);
+      --hf-panel: light-dark(#f8f5e9, #172641);
+      --hf-panel-2: light-dark(#e3ecdf, #203451);
+      --hf-ink: light-dark(#18342f, #edf4e8);
+      --hf-muted: light-dark(#61736d, #a8b8c9);
+      --hf-line: light-dark(#a7bab0, #38506d);
+      --hf-jade: light-dark(#337c68, #71c4aa);
+      --hf-gold: light-dark(#9b6b17, #e4bd68);
+      --hf-red: light-dark(#9d4b4b, #d98585);
+      --hf-shadow: light-dark(rgba(39, 63, 55, .13), rgba(0, 0, 0, .28));
+      color: var(--hf-ink);
+      font-family: &quot;Segoe UI&quot;, system-ui, sans-serif;
+      width: 100%;
+    }
+    #hf-loop-prototype * { box-sizing: border-box; }
+    #hf-loop-prototype .hf-window {
+      background: var(--hf-bg);
+      border: 1px solid var(--hf-line);
+      border-radius: 14px;
+      box-shadow: 0 12px 36px var(--hf-shadow);
+      overflow: hidden;
+    }
+    #hf-loop-prototype .hf-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      background: var(--hf-panel);
+      border-bottom: 1px solid var(--hf-line);
+    }
+    #hf-loop-prototype .hf-title { font-weight: 500; letter-spacing: .04em; }
+    #hf-loop-prototype .hf-stats { display: flex; flex-wrap: wrap; gap: 14px; color: var(--hf-muted); }
+    #hf-loop-prototype .hf-stats strong { color: var(--hf-ink); font-weight: 500; }
+    #hf-loop-prototype .hf-layout {
+      display: grid;
+      grid-template-columns: minmax(300px, 1.1fr) minmax(270px, .9fr);
+      min-height: 610px;
+    }
+    #hf-loop-prototype .hf-map-wrap {
+      position: relative;
+      min-height: 610px;
+      background: var(--hf-panel-2) url(&#x27;data:image/webp;base64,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&#x27;) center / cover no-repeat;
+      border-right: 1px solid var(--hf-line);
+      overflow: hidden;
+    }
+    #hf-loop-prototype .hf-map-wrap::after {
+      content: &quot;&quot;;
+      position: absolute;
+      inset: 0;
+      background: light-dark(rgba(237, 242, 236, .18), rgba(7, 17, 32, .35));
+      pointer-events: none;
+    }
+    #hf-loop-prototype .hf-place {
+      position: absolute;
+      z-index: 2;
+      transform: translate(-50%, -50%);
+      appearance: none;
+      border: 1px solid var(--hf-line);
+      border-radius: 999px;
+      background: var(--hf-panel);
+      color: var(--hf-ink);
+      padding: 8px 11px;
+      font: inherit;
+      cursor: pointer;
+      box-shadow: 0 4px 14px var(--hf-shadow);
+    }
+    #hf-loop-prototype .hf-place[aria-current=&quot;true&quot;] {
+      background: var(--hf-jade);
+      color: var(--hf-bg);
+      border-color: transparent;
+    }
+    #hf-loop-prototype .hf-place[data-place=&quot;reedbank&quot;] { left: 27%; top: 46%; }
+    #hf-loop-prototype .hf-place[data-place=&quot;monastery&quot;] { left: 69%; top: 24%; }
+    #hf-loop-prototype .hf-place[data-place=&quot;quarry&quot;] { left: 72%; top: 67%; }
+    #hf-loop-prototype .hf-route {
+      position: absolute;
+      z-index: 1;
+      height: 2px;
+      transform-origin: left center;
+      background: var(--hf-gold);
+      opacity: .75;
+    }
+    #hf-loop-prototype .hf-route-a { width: 43%; left: 28%; top: 45%; transform: rotate(-29deg); }
+    #hf-loop-prototype .hf-route-b { width: 39%; left: 29%; top: 48%; transform: rotate(25deg); }
+    #hf-loop-prototype .hf-map-note {
+      position: absolute;
+      z-index: 2;
+      left: 16px;
+      bottom: 16px;
+      max-width: 290px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--hf-panel);
+      color: var(--hf-muted);
+      box-shadow: 0 4px 14px var(--hf-shadow);
+    }
+    #hf-loop-prototype .hf-side {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 16px;
+      background: var(--hf-bg);
+    }
+    #hf-loop-prototype .hf-section {
+      background: var(--hf-panel);
+      border: 1px solid var(--hf-line);
+      border-radius: 10px;
+      padding: 13px;
+    }
+    #hf-loop-prototype .hf-heading { margin: 0 0 5px; font-weight: 500; }
+    #hf-loop-prototype .hf-sub { color: var(--hf-muted); margin-bottom: 11px; }
+    #hf-loop-prototype .hf-actions { display: grid; gap: 8px; }
+    #hf-loop-prototype .hf-action {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      border: 1px solid var(--hf-line);
+      border-radius: 8px;
+      padding: 10px;
+      background: var(--hf-bg);
+      color: var(--hf-ink);
+      font: inherit;
+      cursor: pointer;
+    }
+    #hf-loop-prototype .hf-action:hover { background: var(--hf-panel-2); }
+    #hf-loop-prototype .hf-action[aria-pressed=&quot;true&quot;] { border-color: var(--hf-jade); box-shadow: inset 3px 0 0 var(--hf-jade); }
+    #hf-loop-prototype .hf-action-title { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; }
+    #hf-loop-prototype .hf-action-time { color: var(--hf-gold); white-space: nowrap; }
+    #hf-loop-prototype .hf-action-desc { color: var(--hf-muted); margin-top: 4px; }
+    #hf-loop-prototype .hf-commit {
+      appearance: none;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      background: var(--hf-jade);
+      color: var(--hf-bg);
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    #hf-loop-prototype .hf-commit:disabled { opacity: .45; cursor: default; }
+    #hf-loop-prototype .hf-progress {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--hf-panel-2);
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    #hf-loop-prototype .hf-progress-fill { height: 100%; width: 0; background: var(--hf-jade); transition: width .45s ease; }
+    #hf-loop-prototype .hf-result { color: var(--hf-muted); min-height: 42px; }
+    #hf-loop-prototype .hf-result strong { color: var(--hf-ink); font-weight: 500; }
+    #hf-loop-prototype .hf-warning { color: var(--hf-red); }
+    #hf-loop-prototype .hf-log { display: grid; gap: 6px; }
+    #hf-loop-prototype .hf-log-row { padding-left: 10px; border-left: 2px solid var(--hf-line); color: var(--hf-muted); }
+    @media (max-width: 700px) {
+      #hf-loop-prototype .hf-layout { grid-template-columns: 1fr; }
+      #hf-loop-prototype .hf-map-wrap { min-height: 360px; border-right: 0; border-bottom: 1px solid var(--hf-line); }
+      #hf-loop-prototype .hf-top { align-items: flex-start; flex-direction: column; }
+    }
+  &lt;/style&gt;
+
+  &lt;section class=&quot;hf-window&quot;&gt;
+    &lt;header class=&quot;hf-top&quot;&gt;
+      &lt;div&gt;
+        &lt;div class=&quot;hf-title&quot;&gt;HEAVENLY FLOW · ПУСТОЕ МОРЕ ЦИ&lt;/div&gt;
+        &lt;div class=&quot;hf-sub&quot; style=&quot;margin:4px 0 0&quot;&gt;Глава I · То, что Небеса не дали&lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;hf-stats&quot; aria-live=&quot;polite&quot;&gt;
+        &lt;span&gt;Возраст &lt;strong id=&quot;hf-age&quot;&gt;18 лет 0 мес.&lt;/strong&gt;&lt;/span&gt;
+        &lt;span&gt;Осталось &lt;strong id=&quot;hf-left&quot;&gt;42 года&lt;/strong&gt;&lt;/span&gt;
+        &lt;span&gt;Тело &lt;strong id=&quot;hf-body&quot;&gt;6&lt;/strong&gt;&lt;/span&gt;
+        &lt;span&gt;Резонанс &lt;strong id=&quot;hf-resonance&quot;&gt;0&lt;/strong&gt;&lt;/span&gt;
+      &lt;/div&gt;
+    &lt;/header&gt;
+
+    &lt;div class=&quot;hf-layout&quot;&gt;
+      &lt;div class=&quot;hf-map-wrap&quot; role=&quot;img&quot; aria-label=&quot;Карта трёх мест: Тростниковая Заводь, монастырь Великого колокола и Железная каменоломня&quot;&gt;
+        &lt;div class=&quot;hf-route hf-route-a&quot;&gt;&lt;/div&gt;
+        &lt;div class=&quot;hf-route hf-route-b&quot;&gt;&lt;/div&gt;
+        &lt;button class=&quot;hf-place&quot; data-place=&quot;reedbank&quot; aria-current=&quot;true&quot;&gt;Тростниковая Заводь&lt;/button&gt;
+        &lt;button class=&quot;hf-place&quot; data-place=&quot;monastery&quot; aria-current=&quot;false&quot;&gt;Разрушенный монастырь&lt;/button&gt;
+        &lt;button class=&quot;hf-place&quot; data-place=&quot;quarry&quot; aria-current=&quot;false&quot;&gt;Железная каменоломня&lt;/button&gt;
+        &lt;div class=&quot;hf-map-note&quot; id=&quot;hf-map-note&quot;&gt;Ты находишься в Заводи. Карта показывает не задания, а места, где существуют другие способы потратить жизнь.&lt;/div&gt;
+      &lt;/div&gt;
+
+      &lt;aside class=&quot;hf-side&quot;&gt;
+        &lt;section class=&quot;hf-section&quot;&gt;
+          &lt;h3 class=&quot;hf-heading&quot; id=&quot;hf-place-title&quot;&gt;Тростниковая Заводь&lt;/h3&gt;
+          &lt;div class=&quot;hf-sub&quot; id=&quot;hf-place-state&quot;&gt;Секта завершит набор через 14 месяцев. Ли Шэнь готовится к испытанию.&lt;/div&gt;
+          &lt;div class=&quot;hf-actions&quot; id=&quot;hf-actions&quot;&gt;&lt;/div&gt;
+        &lt;/section&gt;
+
+        &lt;section class=&quot;hf-section&quot;&gt;
+          &lt;h3 class=&quot;hf-heading&quot;&gt;Выбранная трата жизни&lt;/h3&gt;
+          &lt;div class=&quot;hf-result&quot; id=&quot;hf-selection&quot;&gt;Выбери занятие или путешествие.&lt;/div&gt;
+          &lt;div class=&quot;hf-progress&quot; role=&quot;progressbar&quot; aria-label=&quot;Ход выбранного занятия&quot; aria-valuemin=&quot;0&quot; aria-valuemax=&quot;100&quot; aria-valuenow=&quot;0&quot;&gt;&lt;div class=&quot;hf-progress-fill&quot; id=&quot;hf-progress-fill&quot;&gt;&lt;/div&gt;&lt;/div&gt;
+          &lt;button class=&quot;hf-commit&quot; id=&quot;hf-commit&quot; disabled&gt;Прожить это время&lt;/button&gt;
+        &lt;/section&gt;
+
+        &lt;section class=&quot;hf-section&quot;&gt;
+          &lt;h3 class=&quot;hf-heading&quot;&gt;Что изменилось, пока ты жил&lt;/h3&gt;
+          &lt;div class=&quot;hf-log&quot; id=&quot;hf-log&quot; aria-live=&quot;polite&quot;&gt;
+            &lt;div class=&quot;hf-log-row&quot;&gt;Пока ничего. Мир ждёт не хода, а твоего решения.&lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;
+      &lt;/aside&gt;
+    &lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;script&gt;
+    (() =&gt; {
+      const root = document.getElementById(&#x27;hf-loop-prototype&#x27;);
+      const places = {
+        reedbank: {
+          name: &#x27;Тростниковая Заводь&#x27;,
+          state: &#x27;Секта завершит набор через 14 месяцев. Ли Шэнь готовится к испытанию.&#x27;,
+          note: &#x27;Здесь безопасно и дёшево жить, но нет настоящего телесного наследия.&#x27;,
+          actions: [
+            { id:&#x27;docks&#x27;, title:&#x27;Разгружать баржи&#x27;, months:8, desc:&#x27;+2 Тело, 18 монет. Набор секты приблизится.&#x27;, body:2, resonance:0, world:&#x27;Ли Шэнь закончил первую часть испытания секты.&#x27; },
+            { id:&#x27;healer&#x27;, title:&#x27;Помогать лекарке Мэй Ань&#x27;, months:12, desc:&#x27;Долг Мэй Ань и знание о пустом даньтяне.&#x27;, body:0, resonance:0, world:&#x27;Мэй Ань сохранила для тебя право на одну будущую помощь.&#x27; },
+            { id:&#x27;trial&#x27;, title:&#x27;Просить испытание у ворот секты&#x27;, months:2, desc:&#x27;Шанс быть отвергнутым сейчас, не потеряв годы на ожидание.&#x27;, body:0, resonance:0, world:&#x27;Камень духовного корня не отозвался. Старейшина назвал тебя пустым сосудом.&#x27; },
+            { id:&#x27;travel-monastery&#x27;, title:&#x27;Идти к разрушенному монастырю&#x27;, months:31, desc:&#x27;Путешествие. За это время набор секты закончится.&#x27;, travel:&#x27;monastery&#x27;, body:1, resonance:0, world:&#x27;Ли Шэнь стал внутренним учеником. Место рядом с ним занято.&#x27; },
+            { id:&#x27;travel-quarry&#x27;, title:&#x27;Идти к Железной каменоломне&#x27;, months:13, desc:&#x27;Короткий путь, но опасная работа и редкий металл.&#x27;, travel:&#x27;quarry&#x27;, body:0, resonance:0, world:&#x27;Набор секты начался без тебя; осталось меньше месяца.&#x27; }
+          ]
+        },
+        monastery: {
+          name: &#x27;Разрушенный монастырь&#x27;,
+          state: &#x27;Старый монах не предлагает учение. Сначала он наблюдает, как ты распоряжаешься временем.&#x27;,
+          note: &#x27;Монастырь превращает тяжёлый труд в путь: те же месяцы дают Резонанс и меняют отношение наставника.&#x27;,
+          actions: [
+            { id:&#x27;beams&#x27;, title:&#x27;Носить бронзовые балки&#x27;, months:9, desc:&#x27;+3 Тело, +2 Резонанс, восстановление колокола.&#x27;, body:3, resonance:2, world:&#x27;Старый монах впервые услышал отклик твоих костей.&#x27; },
+            { id:&#x27;listen&#x27;, title:&#x27;Слушать вечерний колокол&#x27;, months:5, desc:&#x27;+4 Резонанс. Тело не растёт без пережитой нагрузки.&#x27;, body:0, resonance:4, world:&#x27;Ты понял: пустой даньтянь не глушит звон — он оставляет ему место.&#x27; },
+            { id:&#x27;vow&#x27;, title:&#x27;Принять обет защитника&#x27;, months:1, desc:&#x27;Открывает будущую ветвь, но создаёт обязательство перед монастырём.&#x27;, body:0, resonance:1, world:&#x27;Монастырь стал связанным местом: его гибель теперь затронет твой Путь.&#x27; },
+            { id:&#x27;travel-reedbank&#x27;, title:&#x27;Вернуться в Заводь&#x27;, months:31, desc:&#x27;Мир там уже не будет прежним.&#x27;, travel:&#x27;reedbank&#x27;, body:0, resonance:0, world:&#x27;За время дороги старейшина секты сменился, а Мэй Ань покинула Заводь.&#x27; },
+            { id:&#x27;travel-quarry&#x27;, title:&#x27;Идти за бронзой в каменоломню&#x27;, months:18, desc:&#x27;Нужный материал для внутреннего колокола.&#x27;, travel:&#x27;quarry&#x27;, body:1, resonance:1, world:&#x27;Секта ввела пошлину на духовный металл.&#x27; }
+          ]
+        },
+        quarry: {
+          name: &#x27;Железная каменоломня&#x27;,
+          state: &#x27;В шахтах подавлена Ци. Обычные ученики слабеют, но твой изъян здесь становится преимуществом.&#x27;,
+          note: &#x27;Одно и то же место иначе относится к разным героям: отсутствие Ци открывает работу, которую другие избегают.&#x27;,
+          actions: [
+            { id:&#x27;ore&#x27;, title:&#x27;Таскать немую руду&#x27;, months:7, desc:&#x27;+4 Тело. Материал для костяного колокола.&#x27;, body:4, resonance:0, world:&#x27;Управляющий запомнил человека, который не ослаб в мёртвой шахте.&#x27; },
+            { id:&#x27;collapse&#x27;, title:&#x27;Войти в подавленный штрек&#x27;, months:3, desc:&#x27;Высокий риск, +3 Резонанс. Возможность исчезнет после обвала.&#x27;, body:1, resonance:3, world:&#x27;Ты удержал свод телом. Шахтёры получили семь дней на эвакуацию.&#x27; },
+            { id:&#x27;travel-reedbank&#x27;, title:&#x27;Вернуться в Заводь&#x27;, months:13, desc:&#x27;Безопасный обратный путь.&#x27;, travel:&#x27;reedbank&#x27;, body:0, resonance:0, world:&#x27;Ли Шэнь прошёл испытание и получил наставника.&#x27; },
+            { id:&#x27;travel-monastery&#x27;, title:&#x27;Нести бронзу в монастырь&#x27;, months:18, desc:&#x27;Материал превратит восстановление колокола в личный прорыв.&#x27;, travel:&#x27;monastery&#x27;, body:2, resonance:2, world:&#x27;Старый монах отказался от другого ученика, продолжая ждать тебя.&#x27; }
+          ]
+        }
+      };
+
+      let place = &#x27;reedbank&#x27;;
+      let selected = null;
+      let monthsLived = 0;
+      let body = 6;
+      let resonance = 0;
+      const log = [];
+      const ageEl = root.querySelector(&#x27;#hf-age&#x27;);
+      const leftEl = root.querySelector(&#x27;#hf-left&#x27;);
+      const bodyEl = root.querySelector(&#x27;#hf-body&#x27;);
+      const resonanceEl = root.querySelector(&#x27;#hf-resonance&#x27;);
+      const titleEl = root.querySelector(&#x27;#hf-place-title&#x27;);
+      const stateEl = root.querySelector(&#x27;#hf-place-state&#x27;);
+      const noteEl = root.querySelector(&#x27;#hf-map-note&#x27;);
+      const actionsEl = root.querySelector(&#x27;#hf-actions&#x27;);
+      const selectionEl = root.querySelector(&#x27;#hf-selection&#x27;);
+      const commitEl = root.querySelector(&#x27;#hf-commit&#x27;);
+      const fillEl = root.querySelector(&#x27;#hf-progress-fill&#x27;);
+      const progressEl = root.querySelector(&#x27;.hf-progress&#x27;);
+      const logEl = root.querySelector(&#x27;#hf-log&#x27;);
+
+      function duration(months) {
+        const y = Math.floor(months / 12);
+        const m = months % 12;
+        if (!y) return `${m} мес.`;
+        if (!m) return `${y} г.`;
+        return `${y} г. ${m} мес.`;
+      }
+
+      function renderStats() {
+        const totalMonths = 18 * 12 + monthsLived;
+        const y = Math.floor(totalMonths / 12);
+        const m = totalMonths % 12;
+        const left = Math.max(0, 60 * 12 - totalMonths);
+        ageEl.textContent = `${y} лет ${m} мес.`;
+        leftEl.textContent = duration(left);
+        bodyEl.textContent = body;
+        resonanceEl.textContent = resonance;
+      }
+
+      function selectAction(action, button) {
+        selected = action;
+        root.querySelectorAll(&#x27;.hf-action&#x27;).forEach(row =&gt; row.setAttribute(&#x27;aria-pressed&#x27;, &#x27;false&#x27;));
+        button.setAttribute(&#x27;aria-pressed&#x27;, &#x27;true&#x27;);
+        const cost = `&lt;strong&gt;${action.title}&lt;/strong&gt; займёт ${duration(action.months)}`;
+        const travelWarning = action.travel ? ` &lt;span class=&quot;hf-warning&quot;&gt;Это не свободный ход: за дорогу герой постареет, а мир продолжит жить.&lt;/span&gt;` : &#x27;&#x27;;
+        selectionEl.innerHTML = cost + travelWarning;
+        commitEl.disabled = false;
+        fillEl.style.width = &#x27;0%&#x27;;
+        progressEl.setAttribute(&#x27;aria-valuenow&#x27;, &#x27;0&#x27;);
+      }
+
+      function renderPlace() {
+        const data = places[place];
+        titleEl.textContent = data.name;
+        stateEl.textContent = data.state;
+        noteEl.textContent = data.note;
+        selected = null;
+        commitEl.disabled = true;
+        selectionEl.textContent = &#x27;Выбери занятие или путешествие.&#x27;;
+        fillEl.style.width = &#x27;0%&#x27;;
+        progressEl.setAttribute(&#x27;aria-valuenow&#x27;, &#x27;0&#x27;);
+        root.querySelectorAll(&#x27;.hf-place&#x27;).forEach(button =&gt; button.setAttribute(&#x27;aria-current&#x27;, String(button.dataset.place === place)));
+        actionsEl.innerHTML = &#x27;&#x27;;
+        data.actions.forEach(action =&gt; {
+          const button = document.createElement(&#x27;button&#x27;);
+          button.type = &#x27;button&#x27;;
+          button.className = &#x27;hf-action&#x27;;
+          button.setAttribute(&#x27;aria-pressed&#x27;, &#x27;false&#x27;);
+          button.innerHTML = `&lt;div class=&quot;hf-action-title&quot;&gt;&lt;span&gt;${action.title}&lt;/span&gt;&lt;span class=&quot;hf-action-time&quot;&gt;${duration(action.months)}&lt;/span&gt;&lt;/div&gt;&lt;div class=&quot;hf-action-desc&quot;&gt;${action.desc}&lt;/div&gt;`;
+          button.addEventListener(&#x27;click&#x27;, () =&gt; selectAction(action, button));
+          actionsEl.appendChild(button);
+        });
+      }
+
+      function commit() {
+        if (!selected) return;
+        commitEl.disabled = true;
+        fillEl.style.width = &#x27;100%&#x27;;
+        progressEl.setAttribute(&#x27;aria-valuenow&#x27;, &#x27;100&#x27;);
+        monthsLived += selected.months;
+        body += selected.body || 0;
+        resonance += selected.resonance || 0;
+        log.unshift(`${duration(selected.months)}: ${selected.world}`);
+        if (selected.travel) place = selected.travel;
+        renderStats();
+        setTimeout(() =&gt; {
+          logEl.innerHTML = log.slice(0, 4).map(row =&gt; `&lt;div class=&quot;hf-log-row&quot;&gt;${row}&lt;/div&gt;`).join(&#x27;&#x27;);
+          renderPlace();
+        }, 480);
+      }
+
+      root.querySelectorAll(&#x27;.hf-place&#x27;).forEach(button =&gt; {
+        button.addEventListener(&#x27;click&#x27;, () =&gt; {
+          if (button.dataset.place === place) return;
+          const travel = places[place].actions.find(action =&gt; action.travel === button.dataset.place);
+          if (travel) {
+            const candidate = [...actionsEl.querySelectorAll(&#x27;.hf-action&#x27;)][places[place].actions.indexOf(travel)];
+            selectAction(travel, candidate);
+          } else {
+            selectionEl.innerHTML = &#x27;&lt;span class=&quot;hf-warning&quot;&gt;Прямого известного пути отсюда нет.&lt;/span&gt;&#x27;;
+          }
+        });
+      });
+      commitEl.addEventListener(&#x27;click&#x27;, commit);
+      renderStats();
+      renderPlace();
+    })();
+  &lt;/script&gt;
+&lt;/div&gt;
+
+&lt;script src=&quot;https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  if (window.FloatingUIDOM == null) {
+    return;
+  }
+  const { autoUpdate, computePosition, flip, offset, shift, size } =
+    window.FloatingUIDOM;
+  const tooltipPlacements = new Set([&quot;top&quot;, &quot;right&quot;, &quot;bottom&quot;, &quot;left&quot;]);
+  const tooltipId = `codex-visualization-tooltip-${
+    window.crypto?.randomUUID?.() ?? Date.now().toString(36)
+  }`;
+  const tooltipGap = 5;
+  const hoverDelay = 700;
+  const skipDelay = 300;
+  let activeTrigger = null;
+  let pendingTrigger = null;
+  let tooltip = null;
+  let openTimeout = null;
+  let autoUpdateCleanup = null;
+  let positionRequest = 0;
+  let skipDelayUntil = 0;
+
+  const getTrigger = (target) =&gt;
+    target?.nodeType === Node.ELEMENT_NODE
+      ? target.closest(&quot;[data-tooltip]&quot;)
+      : null;
+  const containsTarget = (trigger, target) =&gt;
+    target?.nodeType != null &amp;&amp; trigger.contains(target);
+  const getContent = (trigger) =&gt;
+    trigger.getAttribute(&quot;data-tooltip&quot;)?.trim() ?? &quot;&quot;;
+  const getPlacement = (trigger) =&gt; {
+    const placement = trigger.getAttribute(&quot;data-tooltip-placement&quot;);
+    return tooltipPlacements.has(placement) ? placement : &quot;top&quot;;
+  };
+  const getTooltip = () =&gt; {
+    if (tooltip == null) {
+      tooltip = document.createElement(&quot;div&quot;);
+      tooltip.id = tooltipId;
+      tooltip.className = &quot;tooltip&quot;;
+      tooltip.setAttribute(&quot;role&quot;, &quot;tooltip&quot;);
+    }
+    return tooltip;
+  };
+  const setDescribedBy = (trigger, described) =&gt; {
+    const ids = new Set(
+      (trigger.getAttribute(&quot;aria-describedby&quot;) ?? &quot;&quot;)
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (described) {
+      ids.add(tooltipId);
+    } else {
+      ids.delete(tooltipId);
+    }
+    if (ids.size === 0) {
+      trigger.removeAttribute(&quot;aria-describedby&quot;);
+    } else {
+      trigger.setAttribute(&quot;aria-describedby&quot;, [...ids].join(&quot; &quot;));
+    }
+  };
+  const clearOpenTimeout = () =&gt; {
+    if (openTimeout != null) {
+      window.clearTimeout(openTimeout);
+      openTimeout = null;
+    }
+    pendingTrigger = null;
+  };
+  const closeTooltip = (activateSkipDelay = true) =&gt; {
+    clearOpenTimeout();
+    positionRequest += 1;
+    autoUpdateCleanup?.();
+    autoUpdateCleanup = null;
+    if (activeTrigger == null) {
+      return;
+    }
+    setDescribedBy(activeTrigger, false);
+    activeTrigger = null;
+    tooltip?.remove();
+    if (activateSkipDelay) {
+      skipDelayUntil = Date.now() + skipDelay;
+    }
+  };
+  const updatePosition = (trigger, floating) =&gt; {
+    const request = ++positionRequest;
+    void computePosition(trigger, floating, {
+      middleware: [
+        offset(tooltipGap),
+        flip({ padding: tooltipGap }),
+        shift({ padding: tooltipGap }),
+        size({
+          padding: tooltipGap,
+          apply({ availableHeight, availableWidth, elements }) {
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-width&quot;,
+              `${Math.max(0, availableWidth)}px`,
+            );
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-height&quot;,
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        }),
+      ],
+      placement: getPlacement(trigger),
+      strategy: &quot;fixed&quot;,
+    })
+      .then(({ x, y }) =&gt; {
+        if (activeTrigger !== trigger || request !== positionRequest) {
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        floating.style.transform = `translate(${Math.round(x * scale) / scale}px, ${Math.round(y * scale) / scale}px)`;
+        floating.style.visibility = &quot;visible&quot;;
+      })
+      .catch(() =&gt; {
+        if (activeTrigger === trigger &amp;&amp; request === positionRequest) {
+          closeTooltip(false);
+        }
+      });
+  };
+  const openTooltip = (trigger) =&gt; {
+    const content = getContent(trigger);
+    if (!trigger.isConnected || content.length === 0) {
+      return;
+    }
+    clearOpenTimeout();
+    if (activeTrigger === trigger) {
+      return;
+    }
+    closeTooltip();
+    const floating = getTooltip();
+    floating.textContent = content;
+    floating.style.visibility = &quot;hidden&quot;;
+    floating.style.transform = &quot;translate(0, 0)&quot;;
+    document.body.appendChild(floating);
+    activeTrigger = trigger;
+    setDescribedBy(trigger, true);
+    autoUpdateCleanup = autoUpdate(trigger, floating, () =&gt; {
+      updatePosition(trigger, floating);
+    });
+  };
+  const requestOpen = (trigger, immediate = false) =&gt; {
+    if (
+      getContent(trigger).length === 0 ||
+      activeTrigger === trigger ||
+      pendingTrigger === trigger
+    ) {
+      return;
+    }
+    clearOpenTimeout();
+    pendingTrigger = trigger;
+    const delay =
+      immediate || activeTrigger != null || Date.now() &lt; skipDelayUntil
+        ? 0
+        : hoverDelay;
+    if (delay === 0) {
+      openTooltip(trigger);
+      return;
+    }
+    openTimeout = window.setTimeout(() =&gt; {
+      openTimeout = null;
+      pendingTrigger = null;
+      openTooltip(trigger);
+    }, delay);
+  };
+  const handlePointerOpen = (event) =&gt; {
+    if (event.pointerType === &quot;touch&quot;) {
+      return;
+    }
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    requestOpen(trigger);
+  };
+  const handleLeave = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handleFocusIn = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger?.matches(&quot;:focus-visible&quot;)) {
+      requestOpen(trigger, true);
+    }
+  };
+  const handleKeyDown = (event) =&gt; {
+    if (event.key === &quot;Escape&quot;) {
+      closeTooltip();
+    }
+  };
+  const handleContextMenu = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const destroy = () =&gt; {
+    closeTooltip(false);
+    document.removeEventListener(&quot;pointerover&quot;, handlePointerOpen);
+    document.removeEventListener(&quot;pointerout&quot;, handleLeave);
+    document.removeEventListener(&quot;focusin&quot;, handleFocusIn);
+    document.removeEventListener(&quot;focusout&quot;, handleLeave);
+    document.removeEventListener(&quot;keydown&quot;, handleKeyDown);
+    document.removeEventListener(&quot;contextmenu&quot;, handleContextMenu);
+    tooltip = null;
+  };
+
+  document.addEventListener(&quot;pointerover&quot;, handlePointerOpen);
+  document.addEventListener(&quot;pointerout&quot;, handleLeave);
+  document.addEventListener(&quot;focusin&quot;, handleFocusIn);
+  document.addEventListener(&quot;focusout&quot;, handleLeave);
+  document.addEventListener(&quot;keydown&quot;, handleKeyDown);
+  document.addEventListener(&quot;contextmenu&quot;, handleContextMenu);
+  window.addEventListener(&quot;pagehide&quot;, destroy, { once: true });
+})();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-lucide&quot; async src=&quot;https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  const initialize = () =&gt; {
+    globalThis.lucide?.createIcons({ attrs: { width: 16, height: 16 } });
+  };
+  if (globalThis.lucide != null) {
+    initialize();
+    return;
+  }
+  document
+    .getElementById(&quot;codex-visualization-lucide&quot;)
+    ?.addEventListener(&quot;load&quot;, initialize, { once: true });
+})();
+&lt;/script&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+</body>
+</html>

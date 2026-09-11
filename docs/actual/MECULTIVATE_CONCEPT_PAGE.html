@@ -1,0 +1,612 @@
+<title>MeCultivate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vollkorn:ital,wght@0,600;0,700;1,600&family=Golos+Text:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+
+<style>
+:root{
+  --ground:#F2EEE4; --raised:#FBF9F4; --sunk:#E9E3D6;
+  --ink:#141D26; --body:#33414F; --muted:#6A7783; --hair:#D8D0C0;
+  --cinnabar:#A8341F; --jade:#2F7A68; --gold:#8A6C25;
+  --shadow:0 1px 2px rgba(20,29,38,.06), 0 8px 24px rgba(20,29,38,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#0A1119; --raised:#111A24; --sunk:#0D141C;
+    --ink:#E9E5DB; --body:#C2CCD6; --muted:#8B99A6; --hair:#22303D;
+    --cinnabar:#DC5B41; --jade:#78BCAA; --gold:#DCB56C;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#0A1119; --raised:#111A24; --sunk:#0D141C;
+  --ink:#E9E5DB; --body:#C2CCD6; --muted:#8B99A6; --hair:#22303D;
+  --cinnabar:#DC5B41; --jade:#78BCAA; --gold:#DCB56C;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--ground); color:var(--body);
+  font-family:"Golos Text","Segoe UI",system-ui,sans-serif;
+  font-size:16px; line-height:1.62; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1120px; margin:0 auto; padding:0 24px}
+.col{max-width:68ch}
+
+h1,h2,h3{font-family:Vollkorn,"Iowan Old Style",Georgia,serif; color:var(--ink); text-wrap:balance; margin:0}
+h1{font-size:clamp(2.6rem,6vw,4.4rem); font-weight:700; line-height:1.02; letter-spacing:-.01em}
+h2{font-size:clamp(1.6rem,3vw,2.2rem); font-weight:600; line-height:1.15}
+h3{font-size:1.12rem; font-weight:600; line-height:1.3}
+p{margin:0}
+a{color:var(--cinnabar)}
+
+.eyebrow{
+  font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:.72rem; letter-spacing:.16em;
+  text-transform:uppercase; color:var(--muted);
+}
+.lead{font-size:clamp(1.05rem,1.6vw,1.24rem); line-height:1.55; color:var(--body)}
+
+section{padding:72px 0; border-top:1px solid var(--hair)}
+section:first-of-type{border-top:none}
+.stack{display:flex; flex-direction:column; gap:20px}
+.stack-s{display:flex; flex-direction:column; gap:10px}
+.head{display:flex; flex-direction:column; gap:12px; margin-bottom:34px}
+
+/* печать-маркер раздела: номер тут ничего не значит, а иероглиф — значит */
+.seal{
+  display:inline-grid; place-items:center; width:38px; height:38px; flex:none;
+  background:var(--cinnabar); color:#FBF6EC; border-radius:3px;
+  font-family:Vollkorn,serif; font-size:1.25rem; line-height:1;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);
+}
+.head-row{display:flex; align-items:center; gap:16px}
+
+/* ---------- открывающий экран ---------- */
+.hero{padding:84px 0 56px}
+.hero-grid{display:grid; gap:28px}
+.badge{
+  display:inline-flex; align-items:center; gap:10px; align-self:flex-start;
+  border:1px solid var(--hair); border-radius:999px; padding:6px 14px;
+  font-family:"IBM Plex Mono",monospace; font-size:.72rem; letter-spacing:.1em;
+  text-transform:uppercase; color:var(--muted); background:var(--raised);
+}
+.dot{width:7px; height:7px; border-radius:50%; background:var(--jade)}
+.promise{
+  border-left:2px solid var(--cinnabar); padding:2px 0 2px 18px;
+  font-family:Vollkorn,serif; font-style:italic; font-size:clamp(1.2rem,2.2vw,1.5rem);
+  line-height:1.4; color:var(--ink);
+}
+
+/* ---------- макет игрового экрана ---------- */
+.screen{
+  --s-bg:#070C13; --s-panel:#0F1925; --s-panel-2:#131F2C; --s-line:#1F2E3D;
+  --s-text:#E4EAF1; --s-dim:#7C8EA2; --s-gold:#D9B166; --s-jade:#7EC0B4; --s-red:#C8543C;
+  background:var(--s-bg); color:var(--s-text); border:1px solid var(--s-line);
+  border-radius:8px; overflow:hidden; box-shadow:var(--shadow);
+  font-size:13px; line-height:1.45;
+}
+.screen-bar{
+  display:flex; align-items:center; gap:22px; flex-wrap:wrap;
+  padding:12px 18px; background:var(--s-panel); border-bottom:1px solid var(--s-line);
+}
+.stat{display:flex; flex-direction:column; gap:2px; min-width:0}
+.stat-k{font-family:"IBM Plex Mono",monospace; font-size:.62rem; letter-spacing:.14em; text-transform:uppercase; color:var(--s-dim)}
+.stat-v{font-size:15px; color:var(--s-text); font-variant-numeric:tabular-nums}
+.stat-v.gold{color:var(--s-gold)}
+.bar-track{height:3px; background:#1D2A38; border-radius:2px; overflow:hidden; margin-top:5px; width:150px}
+.bar-fill{height:100%; background:var(--s-gold)}
+.screen-body{display:grid; grid-template-columns:1fr; min-height:430px}
+@media (min-width:900px){ .screen-body{grid-template-columns:1fr 292px} }
+.map{position:relative; background:#060B11; min-height:340px}
+.map svg{display:block; width:100%; height:100%}
+.map-hint{
+  position:absolute; left:14px; bottom:12px; right:14px; display:flex; justify-content:space-between;
+  gap:12px; font-family:"IBM Plex Mono",monospace; font-size:.64rem; color:#61748A; letter-spacing:.04em;
+}
+.log{
+  position:absolute; left:14px; top:14px; width:min(310px,62%);
+  background:rgba(11,20,30,.86); border:1px solid var(--s-line); border-radius:4px;
+  padding:9px 12px; display:flex; flex-direction:column; gap:5px;
+}
+.log b{color:var(--s-gold); font-weight:500; font-family:"IBM Plex Mono",monospace; font-size:.66rem}
+.log span{color:#9CADBF; font-size:12px}
+
+.side{background:var(--s-panel); border-top:1px solid var(--s-line); display:flex; flex-direction:column}
+@media (min-width:900px){ .side{border-top:none; border-left:1px solid var(--s-line)} }
+.tabs{display:flex; border-bottom:1px solid var(--s-line)}
+.tab{
+  flex:1; appearance:none; background:none; border:0; border-bottom:2px solid transparent;
+  color:var(--s-dim); padding:10px 6px; cursor:pointer;
+  font-family:"IBM Plex Mono",monospace; font-size:.68rem; letter-spacing:.1em; text-transform:uppercase;
+}
+.tab[aria-selected="true"]{color:var(--s-text); border-bottom-color:var(--s-gold)}
+.tab:focus-visible{outline:2px solid var(--s-jade); outline-offset:-2px}
+.pane{padding:14px 16px; display:none; flex-direction:column; gap:14px}
+.pane[data-open="true"]{display:flex}
+.pane h4{margin:0; font-family:"IBM Plex Mono",monospace; font-size:.64rem; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--s-dim); font-weight:500}
+.row{display:flex; flex-direction:column; gap:3px}
+.row b{font-weight:500; color:var(--s-text); font-size:13px}
+.row span{color:#8FA1B4; font-size:11.5px; line-height:1.4}
+.tagline{display:flex; gap:6px; flex-wrap:wrap}
+.tag{
+  font-family:"IBM Plex Mono",monospace; font-size:.62rem; letter-spacing:.04em;
+  border:1px solid var(--s-line); border-radius:3px; padding:2px 7px; color:#9CADBF;
+}
+.tag.jade{border-color:#2C5C55; color:var(--s-jade)}
+.tag.red{border-color:#5C332C; color:#DB7B65}
+.hr{height:1px; background:var(--s-line)}
+.activity{
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  padding:11px 18px; background:var(--s-panel-2); border-top:1px solid var(--s-line);
+}
+.activity .grow{flex:1 1 220px; min-width:180px}
+.act-track{height:4px; background:#1D2A38; border-radius:2px; overflow:hidden; margin-top:6px}
+.act-fill{height:100%; background:var(--s-jade)}
+.ghost{
+  appearance:none; background:transparent; border:1px solid var(--s-line); color:#9CADBF;
+  border-radius:3px; padding:5px 11px; font-family:"IBM Plex Mono",monospace;
+  font-size:.64rem; letter-spacing:.08em; text-transform:uppercase;
+}
+.caption{font-size:.82rem; color:var(--muted); margin-top:12px}
+
+/* ---------- общие блоки ---------- */
+.grid{display:grid; gap:20px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(248px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.card{
+  background:var(--raised); border:1px solid var(--hair); border-radius:6px;
+  padding:22px 22px 24px; display:flex; flex-direction:column; gap:10px;
+}
+.card .num{font-family:"IBM Plex Mono",monospace; font-size:.68rem; letter-spacing:.12em; color:var(--cinnabar); text-transform:uppercase}
+.card p{font-size:.94rem}
+
+.build{border-top:3px solid var(--cinnabar)}
+.build.two{border-top-color:var(--jade)}
+.chain{display:flex; flex-direction:column; gap:8px; margin:4px 0 2px}
+.chain div{display:flex; gap:10px; align-items:baseline}
+.chain i{
+  font-family:"IBM Plex Mono",monospace; font-style:normal; font-size:.64rem;
+  letter-spacing:.1em; text-transform:uppercase; color:var(--muted); width:88px; flex:none;
+}
+.chain b{font-weight:600; color:var(--ink); font-size:.95rem}
+
+table{width:100%; border-collapse:collapse; font-size:.92rem}
+.tablewrap{overflow-x:auto; border:1px solid var(--hair); border-radius:6px; background:var(--raised)}
+th,td{text-align:left; padding:11px 16px; border-bottom:1px solid var(--hair); vertical-align:top}
+th{font-family:"IBM Plex Mono",monospace; font-size:.66rem; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); font-weight:500; white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td b{color:var(--ink); font-weight:600}
+
+.ladder{display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.step{background:var(--raised); border:1px solid var(--hair); border-radius:6px; padding:16px 18px; display:flex; flex-direction:column; gap:6px}
+.step .n{font-family:"IBM Plex Mono",monospace; font-size:.66rem; color:var(--gold); letter-spacing:.12em}
+.step b{color:var(--ink); font-family:Vollkorn,serif; font-size:1.08rem}
+.step span{font-size:.86rem; color:var(--muted); line-height:1.45}
+
+ul.plain{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:9px}
+ul.plain li{display:flex; gap:11px; align-items:baseline; font-size:.95rem}
+ul.plain li::before{content:""; width:6px; height:6px; flex:none; border-radius:1px; background:var(--jade); transform:translateY(-2px)}
+ul.no li::before{background:var(--cinnabar); transform:rotate(45deg) translateY(-1px)}
+ul.q{counter-reset:q}
+ul.q li{counter-increment:q}
+ul.q li::before{
+  content:counter(q); width:auto; height:auto; background:none; border-radius:0;
+  font-family:"IBM Plex Mono",monospace; font-size:.72rem; color:var(--cinnabar); transform:none;
+}
+
+.loopwrap{overflow-x:auto; padding:6px 0}
+.loop{min-width:660px; width:100%; height:auto; display:block}
+.loop text{font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.06em; fill:var(--muted)}
+.loop text.big{font-family:"Golos Text",sans-serif; font-size:13.5px; letter-spacing:0; fill:var(--ink)}
+.loop rect{fill:var(--raised); stroke:var(--hair)}
+.loop path{fill:none; stroke:var(--hair)}
+.loop .flow{stroke:var(--gold)}
+.loop .back{stroke:var(--cinnabar); stroke-dasharray:5 5}
+
+.foot{padding:56px 0 76px; color:var(--muted); font-size:.9rem; border-top:1px solid var(--hair)}
+
+@media (prefers-reduced-motion:no-preference){
+  .travelled{stroke-dasharray:240; stroke-dashoffset:240; animation:draw 3.4s ease-out .3s forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+}
+</style>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="hero-grid">
+    <div class="stack">
+      <span class="badge"><span class="dot"></span>концепция · ревизия 5 · 23 августа 2026</span>
+      <h1>MeCultivate</h1>
+      <p class="lead col">Культивационный идлер, в котором мир, тело и корневой изъян меняются от захода к заходу. Игра не выдаёт путь — она выдаёт препятствие. Всё остальное игрок находит на карте сам и складывает в свой Путь к бессмертию.</p>
+      <p class="promise col">Пройти можно многими способами. Двумя одинаковыми — нельзя.</p>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">路</span><h2>Как это выглядит</h2></div>
+    <p class="col">Одно окно. Карта занимает большую часть и остаётся главным экраном: панели вызываются по требованию и закрываются. Ниже — макет, а не скриншот: так экран должен выглядеть к первой играбельной версии.</p>
+  </div>
+
+  <div class="screen">
+    <div class="screen-bar">
+      <div class="stat"><span class="stat-k">Возраст</span><span class="stat-v">31 г. 4 мес.</span></div>
+      <div class="stat">
+        <span class="stat-k">Ожидаемый остаток</span>
+        <span class="stat-v gold">18 л. 2 мес.</span>
+        <span class="bar-track"><span class="bar-fill" style="width:46%"></span></span>
+      </div>
+      <div class="stat"><span class="stat-k">Ступень</span><span class="stat-v">Основание · 2 из 3 в срезе</span></div>
+      <div class="stat"><span class="stat-k">Время</span><span class="stat-v">Осень, год 13 · идёт</span></div>
+      <div class="stat" style="flex:1 1 200px"><span class="stat-k">Намерение</span><span class="stat-v" style="font-size:13px">Найти вместилище, которое выдержит кровь</span></div>
+    </div>
+
+    <div class="screen-body">
+      <div class="map">
+        <svg viewBox="0 0 640 400" role="img" aria-label="Карта провинции: река, дороги, известные места, область слуха и фигура героя">
+          <defs>
+            <radialGradient id="fog" cx="50%" cy="50%" r="50%">
+              <stop offset="55%" stop-color="#070C13" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#070C13" stop-opacity=".95"/>
+            </radialGradient>
+            <linearGradient id="land" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#16232F"/>
+              <stop offset="100%" stop-color="#0C141D"/>
+            </linearGradient>
+            <filter id="soft"><feGaussianBlur stdDeviation="9"/></filter>
+          </defs>
+
+          <rect width="640" height="400" fill="#070C13"/>
+          <path d="M46 300 Q30 210 96 168 Q150 96 250 118 Q330 60 420 112 Q520 90 566 168 Q612 236 540 288 Q470 356 356 330 Q240 372 156 336 Z" fill="url(#land)"/>
+          <g filter="url(#soft)" opacity=".5">
+            <ellipse cx="150" cy="150" rx="74" ry="46" fill="#1D3038"/>
+            <ellipse cx="470" cy="240" rx="66" ry="42" fill="#1C2A38"/>
+          </g>
+
+          <path d="M70 268 Q160 246 218 276 Q286 312 372 286 Q456 262 546 292" stroke="#2C4A55" stroke-width="6" fill="none" opacity=".85"/>
+          <path d="M120 300 Q200 268 268 286 Q340 306 404 272 Q470 236 540 244" stroke="#6B5A32" stroke-width="5" fill="none" opacity=".5"/>
+          <path d="M120 300 Q200 268 268 286 Q340 306 404 272 Q470 236 540 244" stroke="#C8A867" stroke-width="1.4" fill="none" opacity=".8"/>
+          <path d="M268 286 Q246 226 214 186 Q190 154 176 122" stroke="#6B5A32" stroke-width="4" fill="none" opacity=".45"/>
+          <path d="M268 286 Q246 226 214 186 Q190 154 176 122" stroke="#C8A867" stroke-width="1.2" fill="none" opacity=".7"/>
+
+          <circle cx="196" cy="150" r="52" fill="#D9B166" fill-opacity=".045" stroke="#D9B166" stroke-opacity=".42" stroke-width="1" stroke-dasharray="6 8"/>
+          <text x="196" y="92" text-anchor="middle" fill="#A8905E" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.2">ОБЛАСТЬ СЛУХА</text>
+
+          <path class="travelled" d="M120 300 Q200 268 268 286 Q300 292 330 282" stroke="#7EC0B4" stroke-width="1.6" fill="none" opacity=".75"/>
+
+          <g fill="#E6D6A6">
+            <circle cx="120" cy="300" r="4.5"/><circle cx="268" cy="286" r="4.5"/><circle cx="404" cy="272" r="4.5"/>
+          </g>
+          <g fill="#C8D5E8" font-family="Golos Text, sans-serif" font-size="11">
+            <text x="131" y="316">Тростниковая Заводь</text>
+            <text x="279" y="303">Переправа</text>
+            <text x="415" y="289">Город у солончака</text>
+          </g>
+          <g fill="#5D7189" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.6">
+            <text x="150" y="128">СЕВЕРНЫЕ ХОЛМЫ</text>
+            <text x="452" y="204">ВОСТОЧНЫЕ РАСПАДКИ</text>
+          </g>
+
+          <circle cx="330" cy="282" r="16" fill="none" stroke="#7EC0B4" stroke-opacity=".35"/>
+          <circle cx="330" cy="282" r="6" fill="#7EC0B4" stroke="#070C13" stroke-width="2"/>
+          <path d="M330 282 L214 186" stroke="#E2C684" stroke-width="1.1" stroke-opacity=".7" stroke-dasharray="3 4"/>
+          <circle cx="214" cy="186" r="6.5" fill="none" stroke="#E2C684" stroke-width="1.2"/>
+          <text x="226" y="182" fill="#E2C684" font-family="IBM Plex Mono, monospace" font-size="10">путь ≈ 61 д.</text>
+
+          <rect width="640" height="400" fill="url(#fog)"/>
+        </svg>
+
+        <div class="log">
+          <b>ДЕНЬ 4 812</b>
+          <span>Пустой дом на краю холмов. Печь холодная, но кто-то оставил чашку у порога.</span>
+          <span>Осень. Караваны спешат: скоро дороги закроются.</span>
+        </div>
+
+        <div class="map-hint">
+          <span>левый щелчок — идти · правый — остановиться · пробел — пауза</span>
+          <span>исследовано 34%</span>
+        </div>
+      </div>
+
+      <aside class="side">
+        <div class="tabs" role="tablist" aria-label="Панели">
+          <button class="tab" role="tab" id="tab-put" aria-controls="pane-put" aria-selected="true">Путь</button>
+          <button class="tab" role="tab" id="tab-svod" aria-controls="pane-svod" aria-selected="false">Свод</button>
+          <button class="tab" role="tab" id="tab-telo" aria-controls="pane-telo" aria-selected="false">Тело</button>
+        </div>
+
+        <div class="pane" id="pane-put" role="tabpanel" aria-labelledby="tab-put" data-open="true">
+          <h4>Изъян</h4>
+          <div class="row"><b>Кровь, пожирающая себя</b><span>Сила растёт от собственных ран и сгорает в покое. Долгий отдых отнимает больше, чем даёт.</span></div>
+          <div class="hr"></div>
+          <h4>Вместилище</h4>
+          <div class="row"><b>Кости</b><span>Медленно, надёжно, почти неотнимаемо. Даньтянь закрыт изъяном.</span></div>
+          <div class="hr"></div>
+          <h4>Принципы · 2 из 4</h4>
+          <div class="row"><b>Что сломано — держит крепче</b><span>Каждая зажившая рана поднимает ёмкость костей.</span></div>
+          <div class="row"><b>Свидетель</b><span>技 Виденное в бою дешевле выводить самому.</span></div>
+          <div class="hr"></div>
+          <h4>Противоречия</h4>
+          <div class="tagline"><span class="tag red">покой ↔ кровь</span><span class="tag red">кости ↔ скорость</span></div>
+          <div class="row"><span>К пятой ступени испытание проверит именно их.</span></div>
+        </div>
+
+        <div class="pane" id="pane-svod" role="tabpanel" aria-labelledby="tab-svod">
+          <h4>Слухи</h4>
+          <div class="row"><b>Колокол в холмах</b><span>Область, не точка. Источник: старый лодочник, слышал от углежогов.</span></div>
+          <div class="row"><b>Кто-то скупает костяную соль</b><span>Источник: торговец на переправе. Имени он не назвал.</span></div>
+          <div class="hr"></div>
+          <h4>Известные места · 6</h4>
+          <div class="row"><b>Переправа Тихого Брода</b><span>Дорога расходится: на север к холмам, на восток к солончаку.</span></div>
+          <div class="row"><b>Кузня у солончака</b><span>Возьмут в подмастерья за два года. Обещали показать печати.</span></div>
+          <div class="hr"></div>
+          <h4>Долги</h4>
+          <div class="row"><b>Ты должен перевозчику</b><span>Перевёз в долг на четвёртом году. Не забыл.</span></div>
+        </div>
+
+        <div class="pane" id="pane-telo" role="tabpanel" aria-labelledby="tab-telo">
+          <h4>Состояние</h4>
+          <div class="row"><b>Тело 78 · закалка 2</b><span>Старый перелом ноет к дождю. −8% к скорости на бездорожье.</span></div>
+          <div class="hr"></div>
+          <h4>Ресурсы</h4>
+          <div class="tagline">
+            <span class="tag">серебро 214</span><span class="tag">припасы 61</span>
+            <span class="tag jade">прозрение 3</span><span class="tag">костяная соль 2</span>
+          </div>
+          <div class="hr"></div>
+          <h4>Снаряжение</h4>
+          <div class="row"><b>Мул из каменоломни</b><span>Дорога короче, холмы — нет.</span></div>
+          <div class="row"><b>Нож углежога</b><span>Не оружие. Но им сняли кору с того дерева.</span></div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="activity">
+      <div class="grow">
+        <span class="stat-k">Текущее занятие</span>
+        <div class="stat-v">Слушать наставление кузнеца · 61 из 180 дней</div>
+        <div class="act-track"><span class="act-fill" style="width:34%"></span></div>
+      </div>
+      <button class="ghost" type="button">Прервать · дни останутся</button>
+      <button class="ghost" type="button">Свод (Tab)</button>
+    </div>
+  </div>
+
+  <p class="caption">Панели «Свод», «Путь» и «Тело» переключаются — попробуйте вкладки. Всё, что на экране, — это только то, что герой знает: незнакомых людей и ненайденных мест на карте нет.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">環</span><h2>Цикл, который повторяется</h2></div>
+    <p class="col">Одна и та же петля работает и на пятнадцати минутах, и на целом заходе. Каждый виток даёт кусок билда, каждый стоит дней, и дни не возвращаются.</p>
+  </div>
+
+  <div class="loopwrap">
+    <svg class="loop" viewBox="0 0 660 190" role="img" aria-label="Схема цикла: слух, дорога, находка, занятие, ступень, прорыв и возврат к новому слуху">
+      <g>
+        <rect x="4" y="34" width="96" height="44" rx="4"/><text class="big" x="52" y="61" text-anchor="middle">слух</text>
+        <rect x="116" y="34" width="96" height="44" rx="4"/><text class="big" x="164" y="61" text-anchor="middle">дорога</text>
+        <rect x="228" y="34" width="96" height="44" rx="4"/><text class="big" x="276" y="61" text-anchor="middle">находка</text>
+        <rect x="340" y="34" width="96" height="44" rx="4"/><text class="big" x="388" y="61" text-anchor="middle">занятие</text>
+        <rect x="452" y="34" width="96" height="44" rx="4"/><text class="big" x="500" y="61" text-anchor="middle">ступень</text>
+        <rect x="564" y="34" width="92" height="44" rx="4"/><text class="big" x="610" y="61" text-anchor="middle">прорыв</text>
+      </g>
+      <g class="flow" stroke-width="1.4">
+        <path d="M100 56 H112" marker-end="url(#a)"/><path d="M212 56 H224" marker-end="url(#a)"/>
+        <path d="M324 56 H336" marker-end="url(#a)"/><path d="M436 56 H448" marker-end="url(#a)"/>
+        <path d="M548 56 H560" marker-end="url(#a)"/>
+      </g>
+      <defs>
+        <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#D9B166" stroke="none"/>
+        </marker>
+      </defs>
+      <path class="back" d="M610 82 V126 Q610 142 594 142 H68 Q52 142 52 126 V82" stroke-width="1.3"/>
+      <text x="330" y="163" text-anchor="middle">мир изменился · план изменился · новый слух стоит других дней</text>
+      <text x="52" y="24" text-anchor="middle">знание</text>
+      <text x="276" y="24" text-anchor="middle">возможность</text>
+      <text x="500" y="24" text-anchor="middle">билд</text>
+    </svg>
+  </div>
+
+  <div class="grid g3" style="margin-top:34px">
+    <div class="card">
+      <span class="num">Слой 1</span><h3>Провинция</h3>
+      <p>Карта, по которой герой действительно идёт. Отсюда берётся весь контент: руины, наставники, места силы, материалы, люди. Здесь тратятся дни и ощущается размер мира.</p>
+    </div>
+    <div class="card">
+      <span class="num">Слой 2</span><h3>Путь</h3>
+      <p>Инкрементальный хребет: одно продолжительное занятие в каждый момент, растущие ресурсы, техники, принципы и прорывы. Ради этого игрок и ходит по карте.</p>
+    </div>
+    <div class="card">
+      <span class="num">Слой 3</span><h3>Жизнь</h3>
+      <p>Срок конечен, изъян задаёт форму. При смерти игрок выбирает один из трёх предложенных следов и переносит его в новое тело того же мира. Заход кончается Вознесением или гибелью души.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">器</span><h2>Билд собирается, а не выбирается</h2></div>
+    <p class="col">Один изъян выбирается из трёх случайно предложенных, вместилище находится в мире, принципы и техники собираются по пути. Хороший билд — не тот, где числа больше, а тот, где части поддерживают друг друга, а сознательные противоречия имеют понятную цену.</p>
+  </div>
+
+  <div class="grid g2">
+    <div class="card build">
+      <span class="num">Заход A · 4 часа 20 минут</span>
+      <h3>Тот, кого невозможно добить</h3>
+      <div class="chain">
+        <div><i>Изъян</i><b>Пустое море Ци</b></div>
+        <div><i>Вместилище</i><b>Кости</b></div>
+        <div><i>Принципы</i><b>Что сломано — держит крепче · Свидетель</b></div>
+        <div><i>Ставка</i><b>Раны намеренно, техники — с чужого боя</b></div>
+      </div>
+      <p>Медленный старт, почти неубиваемая середина, поздний взлёт. Каждая зажившая рана — это ёмкость. Проигрывает тем, кто быстрее: к третьей ступени полпровинции уже разобрано другими.</p>
+    </div>
+
+    <div class="card build two">
+      <span class="num">Заход B · 3 часа 05 минут</span>
+      <h3>Тот, у кого всё в сосуде</h3>
+      <div class="chain">
+        <div><i>Изъян</i><b>Кармическая печать рода</b></div>
+        <div><i>Вместилище</i><b>Внешний сосуд</b></div>
+        <div><i>Принципы</i><b>Долг — это нить · Не копи</b></div>
+        <div><i>Ставка</i><b>Люди, услуги, обмен; сила живёт в предмете</b></div>
+      </div>
+      <p>Быстрый взлёт на чужих руках и постоянный риск: сосуд можно отнять, а долги возвращаются в неудобный момент. Вознесение проверит, осталось ли что-то своё.</p>
+    </div>
+  </div>
+
+  <div class="tablewrap" style="margin-top:26px">
+    <table>
+      <thead><tr><th>Вместилище</th><th>Как играется</th><th>С чем дружит</th></tr></thead>
+      <tbody>
+        <tr><td><b>Даньтянь</b></td><td>эталон: ровный рост, больше всего техник</td><td>обычные изъяны, скорость</td></tr>
+        <tr><td><b>Кости</b></td><td>медленно, надёжно, почти неотнимаемо</td><td>телесные ветки, Пустое море Ци</td></tr>
+        <tr><td><b>Кровь</b></td><td>быстро и опасно, тратит здоровье</td><td>ярость, короткие всплески</td></tr>
+        <tr><td><b>Меридианы</b></td><td>гибко, но хрупко</td><td>техники движения</td></tr>
+        <tr><td><b>Внешний сосуд</b></td><td>всё в предмете; потерял — потерял всё</td><td>торговля, скрытность</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">境</span><h2>Три ступени в срезе, схема на пять</h2></div>
+    <p class="col">Прорыв — подготовленное испытание: нужны сила, место и материалы. Противоречие не блокирует выбор, а создаёт цену для будущего испытания. Провал стоит лет или увечья, но не откатывает заход.</p>
+  </div>
+  <div class="ladder">
+    <div class="step"><span class="n">I</span><b>Закалка</b><span>Тело перестаёт быть препятствием.</span></div>
+    <div class="step"><span class="n">II</span><b>Основание</b><span>Сила начинает где-то держаться.</span></div>
+    <div class="step"><span class="n">III</span><b>Зарождение</b><span>Внутри появляется то, что работает без тебя.</span></div>
+    <div class="step"><span class="n">IV</span><b>Отражение</b><span>Мир замечает тебя и начинает мешать.</span></div>
+    <div class="step"><span class="n">V</span><b>Вознесение</b><span>Испытание проверяет Путь на противоречия.</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">時</span><h2>Время идёт со скоростью того, чем ты занят</h2></div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><span class="num">Дорога</span><h3>1 день в секунду</h3><p>Дорога должна ощущаться. Маунт, духовный зверь, техника движения и позднее полёт применяются автоматически, а маршрут прямо показывает их эффект.</p></div>
+    <div class="card"><span class="num">Занятие</span><h3>Около 2 дней в секунду</h3><p>Живой gate замедлил занятия: ход времени остаётся крупным, но стадии прогресса и новое знание теперь читаются. Прерывание сохраняет прожитые дни.</p></div>
+    <div class="card"><span class="num">Событие</span><h3>Пауза</h3><p>Находка, опасность, чужое вмешательство, конец занятия останавливают мир и возвращают управление. Кнопок ускорения нет вовсе.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">新</span><h2>Почему второй заход не похож на первый</h2></div>
+  </div>
+  <div class="grid g2">
+    <div class="stack">
+      <ul class="plain">
+        <li><b>Провинция собирается заново:</b> первый пул содержит 8 нарисованных вручную кусков и использует 6–8 за заход; после игрового gate пул растёт до 12 и сборка — до 6–9.</li>
+        <li><b>Изъян другой</b> — и он закрывает другой очевидный путь.</li>
+        <li><b>Пул принципов и техник</b> этого мира — подмножество общего, а не весь список сразу.</li>
+        <li><b>Искатели безымянны.</b> О конкуренте узнаёшь косвенно: место занято, материал скуплен, «до тебя уже спрашивали». Имя появляется только при встрече.</li>
+        <li><b>Последствия остаются:</b> спасённый человек, обиженный ученик, занятое тобой место силы.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <span class="num">Между заходами · Память души</span>
+      <h3>Открывает варианты, а не силу</h3>
+      <ul class="plain" style="margin-top:6px">
+        <li>Новые изъяны и вместилища в стартовом выборе.</li>
+        <li><b>Узнавание:</b> однажды увидев руины с колоколом, в следующий раз герой сразу понимает, чем это может быть — экономятся дни, а не выдаётся ответ.</li>
+        <li><b>Эхо:</b> редкие стартовые условия — родился в секте, родился с долгом, родился взрослым.</li>
+        <li><b>Хроника:</b> архив прошлых заходов — билд, годы, чем кончилось.</li>
+      </ul>
+      <p style="margin-top:6px; color:var(--muted); font-size:.9rem">Глобальных множителей «+5% ко всему» не будет: они превращают реиграбельность в повинность.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">無</span><h2>Чего в игре не будет</h2></div>
+    <p class="col">Список такой же обязательный, как и всё остальное: он защищает объём проекта и сам жанр.</p>
+  </div>
+  <div class="grid g2">
+    <ul class="plain no">
+      <li>Обязательной сюжетной кампании и именованного антагониста по умолчанию.</li>
+      <li>Маркеров заданий и полного каталога занятий на экране.</li>
+      <li>Тактического пошагового боя как основного занятия.</li>
+      <li>3D и бесшовного мира.</li>
+      <li>Офлайн-прогресса и уведомлений «зайди забрать награду».</li>
+    </ul>
+    <ul class="plain no">
+      <li>Ежедневных заданий, доната, энергии, платных ускорений.</li>
+      <li>Сотен полностью симулируемых NPC.</li>
+      <li>Гринда без решений: у долгого занятия всегда есть альтернатива.</li>
+      <li>Глобальных метамножителей силы.</li>
+      <li>Одновременной разработки MeCultivate и «Секты».</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">已</span><h2>Что уже работает в коде</h2></div>
+    <p class="col">B2 и B3 выполнены по коду: работают 3×6×3, три цикла ресурсов, Path/Body и подготовленные прорывы. Механическая B4 собирает 6–8 регионов из пула восьми; гибридный кандидат river_arc отделяет спокойный макро-рельеф от точных рек, дорог, тумана и будущих landmarks.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h3>Карта и время</h3><p>Свободное движение к любой точке, перестроение маршрута на ходу, три маски местности, туман, исследованный след, сезоны, цена пути в днях до щелчка. Фиксированный тик и детерминизм по seed.</p></div>
+    <div class="card"><h3>Знание</h3><p>Слухи от конкретных людей за конкретные дни, следы, сужение области, прямое исследование как альтернатива, жизненный цикл возможности от «неизвестна» до «изменилась».</p></div>
+    <div class="card"><h3>Билд и ступени</h3><p>Три изъяна, три вместилища, шесть принципов и первые техники работают в runtime. Первые три ступени имеют подготовку, риск, последствия провала и QML-панель.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="head-row"><span class="seal">定</span><h2>Что уже решено</h2></div>
+    <p class="col">Производственный план утверждён. Эти числа — границы ближайших доказательных сборок, а не обещание немедленно наполнить всю игру контентом.</p>
+  </div>
+  <ul class="plain q col">
+    <li>Первый законченный срез — три ступени; архитектура поддерживает пять.</li>
+    <li>Срез — 3 изъяна × 3 вместилища × 6 принципов; расширение после gate — 8 × 5 × 12.</li>
+    <li>Вознесение — три последовательных испытания: тело, Путь, мир.</li>
+    <li>На старте игрок выбирает один из трёх случайно предложенных открытых изъянов.</li>
+    <li>Первый пул карты — 8 авторских кусков, после gate — 12; 20 не входит в текущий план.</li>
+    <li>Между жизнями игрок выбирает один из трёх предложенных следов. Отдельной цели Steam demo нет.</li>
+  </ul>
+</section>
+
+<footer class="foot">
+  <div class="col stack-s">
+    <p>Канон: <code>docs/actual/MECULTIVATE_CONCEPT_PLAN_ACTUAL.md</code>, ревизия 5. Код: B2/B3 и механическая B4; следующий gate — гибридный кандидат river_arc v3 внутри игры.</p>
+    <p>Художественный принцип: тёплая тушевая макро-основа без микрорастительности; геометрия и сменные landmarks остаются отдельными игровыми слоями.</p>
+  </div>
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  function select(tab){
+    tabs.forEach(function(t){
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      var pane = document.getElementById(t.getAttribute('aria-controls'));
+      if (pane) pane.setAttribute('data-open', on ? 'true' : 'false');
+    });
+  }
+  tabs.forEach(function(tab, index){
+    tab.addEventListener('click', function(){ select(tab); });
+    tab.addEventListener('keydown', function(event){
+      var next = event.key === 'ArrowRight' ? 1 : (event.key === 'ArrowLeft' ? -1 : 0);
+      if (!next) return;
+      event.preventDefault();
+      var target = tabs[(index + next + tabs.length) % tabs.length];
+      select(target); target.focus();
+    });
+  });
+})();
+</script>
